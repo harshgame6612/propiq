@@ -8,80 +8,156 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#080d18;color:white;font-family:Arial,sans-serif}
-header{padding:22px;background:#101a2d;border-bottom:1px solid #26334a}
-.logo{font-size:27px;font-weight:900}
+header{padding:22px;background:#101a2d;border-bottom:1px solid #26344d}
+.logo{font-size:28px;font-weight:900}
 .logo span{color:#ff9d35}
 .tagline{color:#9ba9bd;font-size:12px;margin-top:5px}
 main{padding:20px 16px;max-width:850px;margin:auto}
-.hero{margin:20px 0 28px}
-.hero h1{font-size:30px}
-.hero p,.muted{color:#aab6c8;line-height:1.5}
-.section-title{font-size:20px;margin:25px 0 14px}
-.filters{display:flex;gap:8px;flex-wrap:wrap}
-button{background:#18243a;color:white;border:1px solid #34445e;border-radius:20px;padding:10px 15px}
-button.active{background:#ff9d35;color:#101522}
-.card{background:#121d30;border:1px solid #263750;border-radius:14px;padding:17px;margin-bottom:13px}
-.player{font-size:18px;font-weight:bold}
-.muted{font-size:13px}
-.projection{display:flex;justify-content:space-between;align-items:center;margin-top:15px}
-.number{font-size:26px;font-weight:bold;color:#ffad4d}
-.tag{background:#203c35;color:#7ce0b0;padding:8px 11px;border-radius:8px;font-size:12px}
-footer{text-align:center;padding:30px 15px;color:#77869d;font-size:12px}
+h1{font-size:27px}
+h2{font-size:19px;margin-top:28px}
+.muted{color:#9ba9bd;font-size:13px;line-height:1.5}
+.panel{background:#101a2d;border:1px solid #26344d;border-radius:13px;padding:16px;margin-top:16px}
+input{width:100%;padding:13px;background:#080d18;color:white;border:1px solid #34445e;border-radius:8px;font-size:15px;margin:8px 0}
+button{border:0;border-radius:8px;padding:10px 14px;font-weight:bold;cursor:pointer}
+.add{background:#ff9d35;color:#101522}
+.remove{background:#40252c;color:#ff8585}
+.restore{background:#183d32;color:#72e0a6}
+.player{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#17243a;padding:12px;border-radius:9px;margin-top:9px}
+.player-name{font-weight:bold;overflow-wrap:anywhere}
+.player small{display:block;color:#9ba9bd;font-size:11px;margin-top:4px}
+.player button{flex-shrink:0}
+.empty{color:#9ba9bd;text-align:center;padding:18px}
+.count{color:#ffb45f;font-size:13px;margin-top:10px}
+footer{text-align:center;color:#718096;padding:25px;font-size:12px}
 </style>
 </head>
 <body>
+
 <header>
-<div class="logo">PROP <span>IQ</span></div>
-<div class="tagline">NBA PLAYER PROPS ANALYSIS & PREDICTIONS</div>
+ <div class="logo">PROP <span>IQ</span></div>
+ <div class="tagline">NBA PLAYER PROPS ANALYSIS</div>
 </header>
+
 <main>
-<section class="hero">
-<h1>Make smarter prop decisions.</h1>
-<p>Explore player projections, statistical trends, and matchup insights in one place.</p>
-</section>
-<h2 class="section-title">Player Props</h2>
-<div class="filters">
-<button class="active" onclick="filterProps('All',this)">All</button>
-<button onclick="filterProps('Points',this)">Points</button>
-<button onclick="filterProps('Rebounds',this)">Rebounds</button>
-<button onclick="filterProps('Assists',this)">Assists</button>
-</div>
-<div id="props" style="margin-top:16px"></div>
-<footer>
-PROP IQ © 2026<br>
-Predictions are estimates, not guaranteed outcomes.<br>
-Sample data only — not live NBA statistics.
-</footer>
+ <h1>Player Database</h1>
+ <p class="muted">Manage players and test different player-availability scenarios.</p>
+
+ <section class="panel">
+  <h2 style="margin-top:0">Find or Add Player</h2>
+  <input id="search" placeholder="Search players..." oninput="render()">
+  <input id="newPlayer" placeholder="Enter player name">
+  <button class="add" onclick="addPlayer()">+ Add Player</button>
+  <p class="muted">You can add players manually while we prepare the real NBA roster connection.</p>
+ </section>
+
+ <section>
+  <h2>Active Players</h2>
+  <div class="count" id="activeCount"></div>
+  <div id="activeList"></div>
+ </section>
+
+ <section>
+  <h2>Excluded Players</h2>
+  <p class="muted">Players moved here are excluded from your selected analysis scenario. Their historical stats are not deleted.</p>
+  <div class="count" id="excludedCount"></div>
+  <div id="excludedList"></div>
+ </section>
+
+ <section class="panel">
+  <h2 style="margin-top:0">How Exclusion Works</h2>
+  <p class="muted">
+   1. Tap X beside a player to exclude them.<br>
+   2. The player moves to Excluded Players.<br>
+   3. Tap + to restore that player.<br>
+   4. Later, PROP IQ will use these changes to compare teammate performance with and without that player.
+  </p>
+ </section>
 </main>
+
+<footer>PROP IQ · Player database demo · Not live NBA data</footer>
+
 <script>
-const sampleProps=[
-{player:"Sample Player A",team:"Sample Team",market:"Points",line:24.5,projection:26.2,pick:"OVER"},
-{player:"Sample Player B",team:"Sample Team",market:"Rebounds",line:8.5,projection:7.9,pick:"UNDER"},
-{player:"Sample Player C",team:"Sample Team",market:"Assists",line:6.5,projection:7.3,pick:"OVER"}
+let activePlayers = [
+ "LeBron James",
+ "Stephen Curry",
+ "Nikola Jokic",
+ "Jayson Tatum",
+ "Luka Doncic",
+ "Giannis Antetokounmpo",
+ "Kevin Durant",
+ "Anthony Edwards",
+ "Shai Gilgeous-Alexander",
+ "Joel Embiid"
 ];
-function showProps(category){
-const filtered=category==="All"?sampleProps:sampleProps.filter(p=>p.market===category);
-document.getElementById("props").innerHTML=filtered.map(p=>`
-<div class="card">
-<div class="player">${p.player}</div>
-<div class="muted">${p.team} · ${p.market}</div>
-<div class="projection">
-<div>
-<div class="muted">Line: ${p.line}</div>
-<div class="number">${p.projection}</div>
-<div class="muted">Sample projection</div>
-</div>
-<div class="tag">${p.pick}</div>
-</div>
-</div>`).join("");
+
+let excludedPlayers = [];
+
+function render(){
+ const search = document.getElementById("search").value.toLowerCase();
+
+ const active = activePlayers.filter(p=>p.toLowerCase().includes(search));
+ const excluded = excludedPlayers.filter(p=>p.toLowerCase().includes(search));
+
+ document.getElementById("activeCount").textContent =
+ activePlayers.length + " players active";
+
+ document.getElementById("excludedCount").textContent =
+ excludedPlayers.length + " players excluded";
+
+ document.getElementById("activeList").innerHTML =
+ active.length ? active.map(p=>`
+ <div class="player">
+  <div class="player-name">${escapeHTML(p)}<small>Active</small></div>
+  <button class="remove" onclick="excludePlayer('${encodeURIComponent(p)}')">X</button>
+ </div>`).join("") : '<div class="empty">No active players found.</div>';
+
+ document.getElementById("excludedList").innerHTML =
+ excluded.length ? excluded.map(p=>`
+ <div class="player">
+  <div class="player-name">${escapeHTML(p)}<small>Excluded from scenario</small></div>
+  <button class="restore" onclick="restorePlayer('${encodeURIComponent(p)}')">+ Add back</button>
+ </div>`).join("") : '<div class="empty">No excluded players.</div>';
 }
-function filterProps(category,button){
-document.querySelectorAll(".filters button").forEach(b=>b.classList.remove("active"));
-button.classList.add("active");
-showProps(category);
+
+function escapeHTML(value){
+ return value.replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
 }
-showProps("All");
+
+function excludePlayer(encoded){
+ const name=decodeURIComponent(encoded);
+ activePlayers=activePlayers.filter(p=>p!==name);
+ if(!excludedPlayers.includes(name)) excludedPlayers.push(name);
+ render();
+}
+
+function restorePlayer(encoded){
+ const name=decodeURIComponent(encoded);
+ excludedPlayers=excludedPlayers.filter(p=>p!==name);
+ if(!activePlayers.includes(name)) activePlayers.push(name);
+ render();
+}
+
+function addPlayer(){
+ const input=document.getElementById("newPlayer");
+ const name=input.value.trim();
+ if(!name)return;
+
+ const exists=[...activePlayers,...excludedPlayers]
+ .some(p=>p.toLowerCase()===name.toLowerCase());
+
+ if(exists){
+  alert("This player is already in your database.");
+  return;
+ }
+
+ activePlayers.push(name);
+ input.value="";
+ render();
+}
+
+render();
 </script>
 </body>
 </html>
-
