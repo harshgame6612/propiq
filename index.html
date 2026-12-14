@@ -1,1 +1,87 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PROP IQ | NBA Player Props</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080d18;color:white;font-family:Arial,sans-serif}
+header{padding:22px;background:#101a2d;border-bottom:1px solid #26334a}
+.logo{font-size:27px;font-weight:900}
+.logo span{color:#ff9d35}
+.tagline{color:#9ba9bd;font-size:12px;margin-top:5px}
+main{padding:20px 16px;max-width:850px;margin:auto}
+.hero{margin:20px 0 28px}
+.hero h1{font-size:30px}
+.hero p,.muted{color:#aab6c8;line-height:1.5}
+.section-title{font-size:20px;margin:25px 0 14px}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+button{background:#18243a;color:white;border:1px solid #34445e;border-radius:20px;padding:10px 15px}
+button.active{background:#ff9d35;color:#101522}
+.card{background:#121d30;border:1px solid #263750;border-radius:14px;padding:17px;margin-bottom:13px}
+.player{font-size:18px;font-weight:bold}
+.muted{font-size:13px}
+.projection{display:flex;justify-content:space-between;align-items:center;margin-top:15px}
+.number{font-size:26px;font-weight:bold;color:#ffad4d}
+.tag{background:#203c35;color:#7ce0b0;padding:8px 11px;border-radius:8px;font-size:12px}
+footer{text-align:center;padding:30px 15px;color:#77869d;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+<div class="logo">PROP <span>IQ</span></div>
+<div class="tagline">NBA PLAYER PROPS ANALYSIS & PREDICTIONS</div>
+</header>
+<main>
+<section class="hero">
+<h1>Make smarter prop decisions.</h1>
+<p>Explore player projections, statistical trends, and matchup insights in one place.</p>
+</section>
+<h2 class="section-title">Player Props</h2>
+<div class="filters">
+<button class="active" onclick="filterProps('All',this)">All</button>
+<button onclick="filterProps('Points',this)">Points</button>
+<button onclick="filterProps('Rebounds',this)">Rebounds</button>
+<button onclick="filterProps('Assists',this)">Assists</button>
+</div>
+<div id="props" style="margin-top:16px"></div>
+<footer>
+PROP IQ © 2026<br>
+Predictions are estimates, not guaranteed outcomes.<br>
+Sample data only — not live NBA statistics.
+</footer>
+</main>
+<script>
+const sampleProps=[
+{player:"Sample Player A",team:"Sample Team",market:"Points",line:24.5,projection:26.2,pick:"OVER"},
+{player:"Sample Player B",team:"Sample Team",market:"Rebounds",line:8.5,projection:7.9,pick:"UNDER"},
+{player:"Sample Player C",team:"Sample Team",market:"Assists",line:6.5,projection:7.3,pick:"OVER"}
+];
+function showProps(category){
+const filtered=category==="All"?sampleProps:sampleProps.filter(p=>p.market===category);
+document.getElementById("props").innerHTML=filtered.map(p=>`
+<div class="card">
+<div class="player">${p.player}</div>
+<div class="muted">${p.team} · ${p.market}</div>
+<div class="projection">
+<div>
+<div class="muted">Line: ${p.line}</div>
+<div class="number">${p.projection}</div>
+<div class="muted">Sample projection</div>
+</div>
+<div class="tag">${p.pick}</div>
+</div>
+</div>`).join("");
+}
+function filterProps(category,button){
+document.querySelectorAll(".filters button").forEach(b=>b.classList.remove("active"));
+button.classList.add("active");
+showProps(category);
+}
+showProps("All");
+</script>
+</body>
+</html>
+
