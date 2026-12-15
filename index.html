@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -207,14 +208,11 @@ const OFFICIAL_INJURY_URL="https://www.nba.com/players/injury-report";
 
 let players=[],selected=null,logs=[],gameCount=10,currentGame=null,currentOpponent=null,scheduleGames=[];
 let teamGameCount=5,scheduleLoaded=false,playerSearchTimer=null;
-let schedulePromise=null;
+let schedulePromise=null,scheduleBackgroundPromise=null;
 const inFlight=new Map();
 const $=id=>document.getElementById(id);
 
-/* =========================================
-   PERFORMANCE: API CACHE + REQUEST CONTROL
-========================================= */
-
+/* API CACHE + REQUEST CONTROL */
 const CACHE_PREFIX="propiq_cache_v3:";
 const CACHE_TTL={
  players:24*60*60*1000,
@@ -250,11 +248,8 @@ function readCache(key){
 }
 
 function writeCache(key,data,ttl){
- try{
-  localStorage.setItem(CACHE_PREFIX+key,JSON.stringify({time:Date.now(),ttl,data}));
- }catch(e){
-  // Storage may be full or unavailable. Continue without caching.
- }
+ try{localStorage.setItem(CACHE_PREFIX+key,JSON.stringify({time:Date.now(),ttl,data}))}
+ catch(e){}
 }
 
 async function api(path,options={}){
@@ -270,7 +265,7 @@ async function api(path,options={}){
 
  const request=(async()=>{
   const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),20000);
+  const timeout=setTimeout(()=>controller.abort(),5000);
   try{
    const response=await fetch(API+path,{signal:controller.signal,cache:"no-store"});
    let json;
@@ -279,7 +274,7 @@ async function api(path,options={}){
    writeCache(key,json,ttl);
    return json;
   }catch(e){
-   if(e.name==="AbortError")throw Error("Request timed out. Please try again.");
+   if(e.name==="AbortError")throw Error("Request timed out after 5 seconds. Please try again.");
    throw e;
   }finally{clearTimeout(timeout)}
  })();
@@ -298,10 +293,7 @@ function clearScheduleCache(){
  }catch(e){}
 }
 
-/* =========================================
-   GENERAL HELPERS
-========================================= */
-
+/* GENERAL HELPERS */
 const NBA_TEAMS=[
 "Atlanta Hawks","Boston Celtics","Brooklyn Nets","Charlotte Hornets","Chicago Bulls","Cleveland Cavaliers","Dallas Mavericks","Denver Nuggets","Detroit Pistons","Golden State Warriors","Houston Rockets","Indiana Pacers","Los Angeles Clippers","Los Angeles Lakers","Memphis Grizzlies","Miami Heat","Milwaukee Bucks","Minnesota Timberwolves","New Orleans Pelicans","New York Knicks","Oklahoma City Thunder","Orlando Magic","Philadelphia 76ers","Phoenix Suns","Portland Trail Blazers","Sacramento Kings","San Antonio Spurs","Toronto Raptors","Utah Jazz","Washington Wizards"
 ];
@@ -345,10 +337,7 @@ function populateTeamChoices(){
  $("teamA").value=a;$("teamB").value=b;
 }
 
-/* =========================================
-   PLAYER DIRECTORY
-========================================= */
-
+/* PLAYER DIRECTORY */
 function renderSearch(){
  const q=$("search").value.toLowerCase().trim(),team=$("teamFilter").value;
  const list=players.filter(p=>(!q||p.name?.toLowerCase().includes(q))&&(!team||normTeam(p.team_name)===normTeam(team))).slice(0,100);
@@ -495,40 +484,78 @@ function getVal(o,keys){
  return null;
 }
 
-/* =========================================
-   PERFORMANCE: PARALLEL SCHEDULE LOADING
-========================================= */
+/* FAST-FIRST SCHEDULE + BACKGROUND HISTORY */
+function scheduleGameKey(g){
+ return String(g.match_id||g.id||`${gameDate(g)}-${sideName(g.home||g.home_team)}-${sideName(g.away||g.away_team)}`);
+}
+
+function mergeScheduleGames(items){
+ const map=new Map();
+ [...scheduleGames,...items].forEach(g=>map.set(scheduleGameKey(g),g));
+ scheduleGames=[...map.values()];
+}
+
+async function loadRemainingSchedule(totalPages,force=false){
+ if(scheduleBackgroundPromise)return scheduleBackgroundPromise;
+
+ scheduleBackgroundPromise=(async()=>{
+  const limit=100;
+  for(let page=1;page<totalPages;page+=3){
+   const end=Math.min(page+3,totalPages);
+   const requests=[];
+   for(let p=page;p<end;p++){
+    requests.push(api(`/v1/matches?sport=basketball&league=nba&limit=${limit}&offset=${p*limit}`,{force,ttl:CACHE_TTL.schedule}));
+   }
+
+   const results=await Promise.allSettled(requests);
+   const newGames=[];
+   results.forEach(result=>{
+    if(result.status==="fulfilled")newGames.push(...arr(result.value));
+    else console.warn("Schedule page failed:",result.reason);
+   });
+
+   if(newGames.length){
+    mergeScheduleGames(newGames);
+    if($("teamA").value||$("teamB").value)renderTeamPage();
+    if(selected&&currentGame===null){
+     // Keep the selected player's schedule context available for the next analysis.
+     $("gameInfo").textContent="More schedule history loaded. Analyze the player to refresh matchup context.";
+    }
+    $("teamMatchStatus").textContent=`Schedule history loading… ${scheduleGames.length} games loaded.`;
+   }
+  }
+  $("teamMatchStatus").textContent=`Schedule ready. ${scheduleGames.length} games loaded.`;
+  return scheduleGames;
+ })();
+
+ try{return await scheduleBackgroundPromise}
+ finally{scheduleBackgroundPromise=null}
+}
 
 async function loadSchedule(force=false){
  if(scheduleLoaded&&!force)return scheduleGames;
  if(schedulePromise&&!force)return schedulePromise;
 
+ if(force){
+  scheduleLoaded=false;
+  scheduleGames=[];
+  scheduleBackgroundPromise=null;
+ }
+
  schedulePromise=(async()=>{
-  const limit=100,maxPages=10;
-  let all=[];
-  const first=await api(`/v1/matches?sport=basketball&league=nba&limit=${limit}&offset=0`,{force});
+  const limit=100;
+  const first=await api(`/v1/matches?sport=basketball&league=nba&limit=${limit}&offset=0`,{force,ttl:CACHE_TTL.schedule});
   const firstBatch=arr(first);
-  all.push(...firstBatch);
+  mergeScheduleGames(firstBatch);
+  scheduleLoaded=true;
 
   const total=Number(first?.pagination?.total??first?.meta?.total??firstBatch.length);
-  const pages=Math.min(maxPages,Math.ceil(total/limit));
+  const pages=Math.min(10,Math.max(1,Math.ceil(total/limit)));
 
-  for(let page=1;page<pages;page+=3){
-   const batch=[];
-   for(let p=page;p<Math.min(page+3,pages);p++){
-    batch.push(api(`/v1/matches?sport=basketball&league=nba&limit=${limit}&offset=${p*limit}`,{force}));
-   }
-   const results=await Promise.all(batch);
-   results.forEach(result=>all.push(...arr(result)));
+  // Return the first page immediately; fetch older pages separately.
+  if(pages>1){
+   loadRemainingSchedule(pages,force).catch(e=>console.warn("Background schedule history failed:",e));
   }
-
-  const seen=new Set();
-  scheduleGames=all.filter(g=>{
-   const id=g.match_id||g.id||`${gameDate(g)}-${sideName(g.home||g.home_team)}-${sideName(g.away||g.away_team)}`;
-   if(seen.has(id))return false;
-   seen.add(id);return true;
-  });
-  scheduleLoaded=true;
   return scheduleGames;
  })();
 
@@ -570,7 +597,7 @@ function renderOneTeam(team,letter){
  heading.textContent=`${team} — Last ${teamGameCount} Games`;
  sum.innerHTML=`<div class="stat"><strong>${s.wins}</strong><small>WINS</small></div><div class="stat"><strong>${s.losses}</strong><small>LOSSES</small></div><div class="stat"><strong>${s.avgFor}</strong><small>AVG POINTS FOR</small></div><div class="stat"><strong>${s.avgAgainst}</strong><small>AVG POINTS ALLOWED</small></div>`;
  if(!s.games.length){
-  el.innerHTML='<p class="muted">No completed matches with scores were found in the currently loaded schedule. The provider may not include historical games in this endpoint.</p>';return;
+  el.innerHTML='<p class="muted">No completed matches with scores were found in the currently loaded schedule. More schedule history may still be loading, or the provider may not include historical games in this endpoint.</p>';return;
  }
  el.innerHTML=s.games.map(g=>{
   const d=teamGameDetails(g,team),result=d.win?"WIN":d.loss?"LOSS":"TIE",color=d.win?"good":d.loss?"error":"muted";
@@ -630,7 +657,7 @@ function renderTeamH2H(){
  $("h2hAvgB").textContent=scored?(scoreB/scored).toFixed(1):"—";
  $("h2hStatus").textContent=`Showing ${meetings.length} previous completed matchup(s) found in the currently loaded schedule.`;
  if(!meetings.length){
-  $("h2hGamesList").innerHTML='<div class="teamcard"><b>No previous head-to-head games found.</b><p class="muted">The schedule endpoint may only provide recent or upcoming fixtures. This does not prove these teams have never played each other.</p></div>';return;
+  $("h2hGamesList").innerHTML='<div class="teamcard"><b>No previous head-to-head games found yet.</b><p class="muted">More schedule history may still be loading. The provider may also limit historical games returned by this endpoint.</p></div>';return;
  }
  $("h2hGamesList").innerHTML=meetings.map(g=>{
   const h=sideName(g.home||g.home_team||g.teams?.home),away=sideName(g.away||g.away_team||g.teams?.away),s=getScores(g);
@@ -693,7 +720,7 @@ function renderMatchupInfo(d,home,away){
   if(normTeam(h)===normTeam(home)){if(homeWon)hw++;if(awayWon)aw++}
   else{if(awayWon)hw++;if(homeWon)aw++}
  });
- $("matchupInfo").innerHTML=`<div class="teamcard"><h2>${esc(home)} vs. ${esc(away)}</h2><div class="stats"><div class="stat"><strong>${hw}</strong><small>${esc(home)} WINS</small></div><div class="stat"><strong>${aw}</strong><small>${esc(away)} WINS</small></div><div class="stat"><strong>${meetings.length}</strong><small>MEETINGS FOUND</small></div><div class="stat"><strong>${meetings.filter(g=>getScores(g).valid).length}</strong><small>WITH SCORES</small></div></div></div><h3>Previous Head-to-Head Games</h3>${meetings.map(g=>{const h=sideName(g.home||g.home_team||g.teams?.home),a=sideName(g.away||g.away_team||g.teams?.away),s=getScores(g);return`<div class="team-game"><b>${esc(h)} vs. ${esc(a)}</b><div class="team-game-score">${s.valid?`${s.home} - ${s.away}`:"Score unavailable"}</div><div class="muted">${esc(dateFmt(gameDate(g)))}</div></div>`}).join("")||'<p class="muted">No previous meetings found in the loaded schedule records.</p>'}<p class="muted">Historical coverage depends on the games returned by the provider.</p>${metric("Upcoming game status",meta.status||gameStatus(currentGame)||"Scheduled")}${metric("Scheduled",dateFmt(meta.scheduled_at||gameDate(currentGame)))}`;
+ $("matchupInfo").innerHTML=`<div class="teamcard"><h2>${esc(home)} vs. ${esc(away)}</h2><div class="stats"><div class="stat"><strong>${hw}</strong><small>${esc(home)} WINS</small></div><div class="stat"><strong>${aw}</strong><small>${esc(away)} WINS</small></div><div class="stat"><strong>${meetings.length}</strong><small>MEETINGS FOUND</small></div><div class="stat"><strong>${meetings.filter(g=>getScores(g).valid).length}</strong><small>WITH SCORES</small></div></div></div><h3>Previous Head-to-Head Games</h3>${meetings.map(g=>{const h=sideName(g.home||g.home_team||g.teams?.home),a=sideName(g.away||g.away_team||g.teams?.away),s=getScores(g);return`<div class="team-game"><b>${esc(h)} vs. ${esc(a)}</b><div class="team-game-score">${s.valid?`${s.home} - ${s.away}`:"Score unavailable"}</div><div class="muted">${esc(dateFmt(gameDate(g)))}</div></div>`}).join("")||'<p class="muted">No previous meetings found in the loaded schedule records.</p>'}<p class="muted">Historical coverage depends on the games returned by the provider. More schedule pages may still be loading.</p>${metric("Upcoming game status",meta.status||gameStatus(currentGame)||"Scheduled")}${metric("Scheduled",dateFmt(meta.scheduled_at||gameDate(currentGame)))}`;
 }
 
 function renderTeamComparison(d,home,away){
@@ -740,9 +767,9 @@ async function loadContext(){
   }).sort((a,b)=>new Date(gameDate(a))-new Date(gameDate(b)));
   currentGame=candidates[0]||null;
   if(!currentGame){
-   $("gameInfo").innerHTML=`<span class="warn">No upcoming game matched ${esc(selected.team_name||"the selected player's team")} in the loaded schedule.</span>`;
-   $("teamComparison").textContent="No opponent found.";
-   $("matchupInfo").textContent="No scheduled matchup found.";
+   $("gameInfo").innerHTML=`<span class="warn">No upcoming game matched ${esc(selected.team_name||"the selected player's team")} in the first schedule page. More schedule pages are loading in the background.</span>`;
+   $("teamComparison").textContent="No opponent found yet.";
+   $("matchupInfo").textContent="No scheduled matchup found yet.";
    drawOpponentChart();await loadInjuries([]);return;
   }
   const home=sideName(currentGame.home||currentGame.home_team||currentGame.teams?.home),away=sideName(currentGame.away||currentGame.away_team||currentGame.teams?.away);
@@ -753,16 +780,21 @@ async function loadContext(){
   renderTeamPage();
   $("gameInfo").innerHTML=`<div class="grid2"><div class="teamcard"><small class="muted">PLAYER'S TEAM</small><h2>${esc(isHome?home:away)}</h2><span class="badge">${isHome?"HOME":"AWAY"}</span></div><div class="teamcard"><small class="muted">OPPONENT</small><h2>${esc(opp)}</h2><span class="badge">OPPOSING TEAM</span></div></div><p>${esc(dateFmt(gameDate(currentGame)))} · ${esc(gameStatus(currentGame)||"Scheduled")}</p>`;
   drawOpponentChart();
-  try{
-   const id=currentGame.match_id||currentGame.nba_game_id||currentGame.id;
-   if(!id)throw Error("No matchup ID");
-   const m=await api(`/v1/nba/games/${encodeURIComponent(id)}/matchup`),d=m.data||m;
-   renderMatchupInfo(d,home,away);renderTeamComparison(d,home,away);
-  }catch(e){
-   renderMatchupInfo({},home,away);
-   $("teamComparison").textContent="Detailed team comparison data unavailable.";
-  }
-  await loadInjuries([home,away]);
+
+  // Start matchup and injury requests together instead of one after another.
+  const id=currentGame.match_id||currentGame.nba_game_id||currentGame.id;
+  const matchupTask=(async()=>{
+   try{
+    if(!id)throw Error("No matchup ID");
+    const m=await api(`/v1/nba/games/${encodeURIComponent(id)}/matchup`),d=m.data||m;
+    renderMatchupInfo(d,home,away);renderTeamComparison(d,home,away);
+   }catch(e){
+    renderMatchupInfo({},home,away);
+    $("teamComparison").textContent="Detailed team comparison data unavailable.";
+   }
+  })();
+  const injuryTask=loadInjuries([home,away]);
+  await Promise.allSettled([matchupTask,injuryTask]);
  }catch(e){
   $("gameInfo").innerHTML=`<span class="error">Schedule could not load: ${esc(e.message)}</span>`;
   $("teamComparison").textContent="Schedule unavailable.";
@@ -776,12 +808,15 @@ async function analyze(){
  if(!selected){$("analysisStatus").textContent="Select a player first.";return}
  const button=$("confirm");button.disabled=true;
  try{
-  $("analysisStatus").textContent="Fetching game log and matchup…";
+  $("analysisStatus").textContent="Fetching player game log…";
   const j=await api(`/v1/players/${encodeURIComponent(selected.id)}/gamelog`);
   logs=arr(j);
   if(!logs.length)throw Error("No game-log records returned for this player.");
   logs.sort((a,b)=>new Date(b.date||b.game_date)-new Date(a.date||a.game_date));
   drawChart();
+
+  // Show the player analysis immediately, then load matchup information.
+  $("analysisStatus").textContent=`Loaded ${logs.length} game-log records. Loading matchup details…`;
   await loadContext();
   $("analysisStatus").textContent=`Loaded ${logs.length} real game-log records.`;
  }catch(e){
@@ -820,18 +855,19 @@ $("teamB").onchange=renderTeamPage;
 async function refreshTeamData(){
  const button=$("loadTeamMatches");
  button.disabled=true;
- $("teamMatchStatus").textContent="Refreshing NBA schedule…";
+ $("teamMatchStatus").textContent="Refreshing first schedule page…";
  $("h2hStatus").textContent="Loading schedule data…";
  try{
   clearScheduleCache();
   scheduleLoaded=false;
   scheduleGames=[];
+  scheduleBackgroundPromise=null;
   await loadSchedule(true);
   renderTeamPage();
   const a=$("teamA").value,b=$("teamB").value;
   if(a&&b){
    const n=getTeamMeetings(a,b).length;
-   $("teamMatchStatus").textContent=`Schedule refreshed. ${n} previous head-to-head meeting(s) found in available schedule data.`;
+   $("teamMatchStatus").textContent=`First schedule page loaded. ${n} previous head-to-head meeting(s) found. Older schedule pages are loading in the background.`;
   }else $("teamMatchStatus").textContent="Schedule refreshed. Select both teams.";
  }catch(e){
   $("teamMatchStatus").textContent=`Could not refresh schedule: ${e.message}`;
@@ -843,9 +879,16 @@ $("refreshH2H").onclick=refreshTeamData;
 
 /* INITIALIZE */
 populateTeamChoices();
-loadDirectory();
-loadSchedule().catch(e=>console.warn("Background schedule load failed:",e));
 
+// Load the player directory and first schedule page simultaneously.
+loadDirectory().catch(e=>console.warn("Player directory failed:",e));
+loadSchedule().then(()=>{
+ $("teamMatchStatus").textContent=`First schedule page loaded (${scheduleGames.length} games). Older games are loading in the background.`;
+ renderTeamPage();
+}).catch(e=>{
+ console.warn("Schedule load failed:",e);
+ $("teamMatchStatus").textContent="Schedule could not load. Try refreshing team data.";
+});
 </script>
 </body>
 </html>
