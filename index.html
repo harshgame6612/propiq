@@ -22,8 +22,9 @@ h2{font-size:15px;margin:0 0 13px}.muted,.hint{color:var(--muted);font-size:12px
 <main>
 <section class="panel">
 <h2>1. Find a player</h2>
-<div class="row"><input id="search" placeholder="Search NBA player (e.g. LeBron James)"><button class="primary" id="searchBtn">SEARCH</button></div>
-<div id="players"></div><div id="selected" class="status">No player selected.</div>
+<div class="row"><input id="search" placeholder="Search any NBA player (e.g. LeBron James)"><button class="primary" id="searchBtn">SEARCH</button></div>
+<div class="row" style="margin-top:8px"><select id="teamFilter" style="width:100%"><option value="">ALL NBA TEAMS</option></select></div>
+<div id="directoryCount" class="status">Loading NBA player directory...</div><div id="players"></div><div id="selected" class="status">No player selected.</div>
 </section>
 <section class="panel">
 <h2>2. Choose your prop</h2>
@@ -56,7 +57,7 @@ h2{font-size:15px;margin:0 0 13px}.muted,.hint{color:var(--muted);font-size:12px
 </main>
 <script>
 const API='https://propiq-api.johnlloydxianyves.workers.dev';
-let player=null,market='pts',windowSize=10,games=[];
+let player=null,market='pts',windowSize=10,games=[],allPlayers=[],filteredPlayers=[];
 const $=id=>document.getElementById(id);
 function setStatus(msg){$('status').textContent=msg}
 async function api(path){
@@ -65,27 +66,64 @@ async function api(path){
  if(!r.ok||j.error)throw new Error(j.error?.message||j.message||`Request failed (${r.status})`);
  return j.data??j;
 }
+async function apiEnvelope(path){
+ const r=await fetch(API+path,{headers:{Accept:'application/json'}});
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok||j.error)throw new Error(j.error?.message||j.message||`Request failed (${r.status})`);
+ return j;
+}
 $('searchBtn').onclick=searchPlayers;
-$('search').addEventListener('keydown',e=>{if(e.key==='Enter')searchPlayers()});
-async function searchPlayers(){
- const q=$('search').value.trim();if(!q)return;
- $('players').innerHTML='';$('selected').textContent='Searching...';
+$('search').addEventListener('input',searchPlayers);
+$('teamFilter').onchange=searchPlayers;
+async function loadPlayerDirectory(){
+ $('directoryCount').textContent='Loading NBA player directory...';
  try{
-  const data=await api('/api/v1/players?sport=basketball&league=nba&name='+encodeURIComponent(q));
-  const list=Array.isArray(data)?data:(data.players||data.results||[]);
-  if(!list.length){$('selected').textContent='No players found. Try another spelling.';return}
-  $('players').innerHTML='';
-  list.slice(0,12).forEach(p=>{
-   const b=document.createElement('button');b.className='player';
-   const name=p.full_name||p.name||[p.first_name,p.last_name].filter(Boolean).join(' ')||'Unknown player';
-   b.innerHTML=`${escapeHtml(name)}<small>${escapeHtml(p.team_name||p.team||'NBA player')}</small>`;
-   b.onclick=()=>{player={...p,name};$('selected').textContent='Selected: '+name;$('players').innerHTML=''};
-   $('players').appendChild(b);
-  });
-  $('selected').textContent='Choose the correct player from the results.';
- }catch(e){$('selected').textContent='Player search error: '+e.message}
+  const pageSize=200;let offset=0,total=Infinity,rows=[];
+  while(offset<total){
+   const envelope=await apiEnvelope(`/api/v1/players?sport=basketball&league=nba&limit=${pageSize}&offset=${offset}`);
+   const data=envelope.data;
+   const page=Array.isArray(data)?data:(data.players||[]);
+   const meta=envelope.pagination||data.pagination||{};
+   if(!page.length)break;
+   rows=rows.concat(page);
+   total=Number(meta.total||rows.length);
+   offset+=page.length;
+   $('directoryCount').textContent=`Loading players... ${rows.length}${Number.isFinite(total)?' / '+total:''}`;
+   if(page.length<pageSize)break;
+  }
+  const unique=new Map();
+  rows.forEach(p=>{if(p.id)unique.set(p.id,p)});
+  allPlayers=[...unique.values()].sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+  const teams=[...new Set(allPlayers.map(p=>p.team_name).filter(Boolean))].sort();
+  $('teamFilter').innerHTML='<option value="">ALL NBA TEAMS</option>'+teams.map(t=>`<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+  searchPlayers();
+  $('directoryCount').textContent=`${allPlayers.length} player records loaded from the NBA directory.`;
+ }catch(e){
+  $('directoryCount').textContent='Could not load full directory: '+e.message+'. You can still search by name below.';
+ }
+}
+function searchPlayers(){
+ const q=$('search').value.trim().toLowerCase(),team=$('teamFilter').value;
+ filteredPlayers=allPlayers.filter(p=>(!q||(p.name||'').toLowerCase().includes(q))&&(!team||p.team_name===team));
+ renderPlayers();
+}
+function renderPlayers(){
+ const host=$('players');host.innerHTML='';
+ const shown=filteredPlayers.slice(0,60);
+ if(!shown.length){host.textContent=allPlayers.length?'No matching players.':'Directory not loaded yet.';return}
+ shown.forEach(p=>{
+  const b=document.createElement('button');b.className='player';
+  const name=p.name||'Unknown player';
+  b.innerHTML=`${escapeHtml(name)}<small>${escapeHtml(p.team_name||'NBA player')}${p.position?' • '+escapeHtml(p.position):''}</small>`;
+  b.onclick=()=>{player={...p,name};$('selected').textContent='Selected: '+name+' • '+(p.team_name||'NBA');host.innerHTML='';};
+  host.appendChild(b);
+ });
+ if(filteredPlayers.length>shown.length){
+  const more=document.createElement('div');more.className='hint';more.textContent=`Showing first ${shown.length} of ${filteredPlayers.length}. Refine your search to narrow the list.`;host.appendChild(more);
+ }
 }
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+loadPlayerDirectory();
 document.querySelectorAll('[data-market]').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('[data-market]').forEach(x=>x.classList.remove('active'));b.classList.add('active');market=b.dataset.market;
 });
