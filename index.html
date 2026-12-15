@@ -61,7 +61,7 @@ const $=id=>document.getElementById(id);
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 async function api(path){const r=await fetch(API+path);let j;try{j=await r.json()}catch{throw Error("API returned an unreadable response")}if(!r.ok)throw Error(j?.error?.message||j?.message||("API error "+r.status));return j;}
 function arr(j){if(Array.isArray(j))return j;if(Array.isArray(j?.data))return j.data;if(Array.isArray(j?.data?.data))return j.data.data;return []}
-function teamName(t){return typeof t==="string"?t:(t?.name||t?.short_name||t?.abbreviation||"Unknown");}
+function teamName(t){return typeof t==="string"?t:(t?.name||t?.short_name||t?.abbreviation||t?.team_name||"Unknown");}
 function dateFmt(v){if(!v)return "Date unavailable";let d=new Date(v);return isNaN(d)?"Date unavailable":d.toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"});}
 function renderSearch(){let q=$("search").value.toLowerCase(),team=$("teamFilter").value;let list=players.filter(p=>(!q||p.name?.toLowerCase().includes(q))&&(!team||p.team_name===team)).slice(0,100);$("playerResults").innerHTML=list.map(p=>`<div class="result" data-id="${esc(p.id)}"><span><b>${esc(p.name)}</b><br><small>${esc(p.team_name||"Team unavailable")} · ${esc(p.position||"")}</small></span><span class="badge">SELECT</span></div>`).join("")||'<p class="muted">No matching players in the loaded directory.</p>';document.querySelectorAll(".result").forEach(el=>el.onclick=()=>choosePlayer(el.dataset.id));}
 async function loadDirectory(){try{$("directoryStatus").textContent="Loading NBA players…";let all=[],limit=200,offset=0,total=Infinity;while(offset<total&&offset<10000){let j=await api(`/v1/players?sport=basketball&league=nba&limit=${limit}&offset=${offset}`);let a=arr(j);all.push(...a);total=j.pagination?.total??all.length;if(a.length<limit)break;offset+=limit;}players=all.filter(p=>p.name);let teams=[...new Set(players.map(p=>p.team_name).filter(Boolean))].sort();$("teamFilter").innerHTML='<option value="">ALL NBA TEAMS</option>'+teams.map(t=>`<option>${esc(t)}</option>`).join("");$("directoryStatus").textContent=`Loaded ${players.length} available NBA player records. May include former players.`;renderSearch();}catch(e){$("directoryStatus").innerHTML=`<span class="error">${esc(e.message)}</span>`;}}
@@ -70,11 +70,95 @@ function choosePlayer(id){selected=players.find(p=>p.id===id);if(!selected)retur
 function metricValue(g,m){let v;if(m==="PTS")v=g.pts??g.points;else if(m==="REB")v=g.reb??g.rebounds;else if(m==="AST")v=g.ast??g.assists;else if(m==="3PM")v=g.fg3m??g.three_pointers_made??g.threes_made;else if(m==="STL")v=g.stl??g.steals;else if(m==="BLK")v=g.blk??g.blocks;else v=(Number(g.pts??g.points)||0)+(Number(g.reb??g.rebounds)||0)+(Number(g.ast??g.assists)||0);return v==null?null:Number(v);}
 function drawChart(){let m=$("market").value,line=Number($("line").value),side=$("side").value,rows=logs.slice(0,gameCount).reverse(),vals=rows.map(g=>metricValue(g,m)).filter(v=>v!==null&&!Number.isNaN(v));if(!vals.length){$("chart").innerHTML="";return;}let max=Math.max(...vals,line,1)*1.18,h=0,mi=0,pu=0;$("chartTitle").textContent=`${selected?.name||"Player"} · ${m} · Last ${rows.length} Games`;$("chart").innerHTML=rows.map((g,i)=>{let v=metricValue(g,m);if(v===null)return "";let push=v===line,hit=side==="OVER"?v>line:v<line;if(push)pu++;else if(hit)h++;else mi++;let color=push?"#8994a6":hit?"#16a36a":"#d64b52";let d=(g.date||g.game_date||"").slice(5,10);return `<div class="barcol"><span class="barvalue">${v}</span><div class="bar" style="height:${Math.max(3,v/max*150)}px;background:${color}"></div><span class="game">${esc(d||`G${i+1}`)}</span></div>`}).join("");let n=h+mi+pu;$("hits").textContent=h;$("misses").textContent=mi;$("pushes").textContent=pu;$("hitRate").textContent=(n?Math.round(h/n*100):0)+"%";$("lineInfo").textContent=`${side} ${line} ${m}: ${h} hits, ${mi} misses, ${pu} pushes. Pushes excluded from hit-rate denominator.`;}
 async function analyze(){if(!selected){$("analysisStatus").textContent="Select a player first.";return;}try{$("analysisStatus").textContent="Fetching game log and matchup…";let j=await api(`/v1/players/${selected.id}/gamelog`);logs=arr(j);if(!logs.length)throw Error("No game-log records returned for this player.");logs.sort((a,b)=>new Date(b.date||b.game_date)-new Date(a.date||a.game_date));drawChart();await loadContext();$("analysisStatus").textContent=`Loaded ${logs.length} real game-log records.`;}catch(e){$("analysisStatus").innerHTML=`<span class="error">${esc(e.message)}</span>`;}}
-async function loadContext(){let today=new Date();let from=new Date(today);from.setDate(from.getDate()-1);let to=new Date(today);to.setDate(to.getDate()+14);let j=await api(`/v1/matches?sport=basketball&league=nba&limit=200`);let games=arr(j).filter(g=>{let d=new Date(g.kickoff_utc||g.game_date);return !isNaN(d)&&d>=from&&d<=to;});let myTeam=(selected.team_name||"").toLowerCase();let candidates=games.filter(g=>[teamName(g.home),teamName(g.away)].some(n=>n.toLowerCase()===myTeam));candidates.sort((a,b)=>new Date(a.kickoff_utc||a.game_date)-new Date(b.kickoff_utc||b.game_date));currentGame=candidates[0]||null;if(!currentGame){$("gameInfo").textContent=`No upcoming game found for ${selected.team_name||"the player's team"} in the next 14 days. Check the player's current team assignment.`;$("teamComparison").textContent="No scheduled opponent to compare.";$("matchupInfo").textContent="No scheduled matchup.";await loadInjuries([]);return;}
-let home=teamName(currentGame.home),away=teamName(currentGame.away),isHome=home.toLowerCase()===myTeam,opp=isHome?away:home;
-$("gameInfo").innerHTML=`<div class="grid2"><div class="teamcard"><small class="muted">PLAYER'S TEAM</small><h2>${esc(selected.team_name||"Team")}</h2><span class="badge">${isHome?"HOME":"AWAY"}</span></div><div class="teamcard"><small class="muted">OPPONENT</small><h2>${esc(opp)}</h2><span class="badge">OPPOSING TEAM</span></div></div><p>${esc(dateFmt(currentGame.kickoff_utc||currentGame.game_date))} · ${esc(currentGame.status||"Scheduled")}</p>`;
-try{let m=await api(`/v1/nba/games/${currentGame.id}/matchup`);let d=m.data||m;$("matchupInfo").innerHTML=`<p class="muted">Matchup intelligence returned by provider:</p><pre>${esc(JSON.stringify(d,null,2))}</pre>`;renderTeamComparison(d,home,away);}catch(e){$("matchupInfo").innerHTML=`<span class="muted">Matchup details unavailable: ${esc(e.message)}</span>`;$("teamComparison").textContent="Detailed team comparison is not available for this game yet.";}
-await loadInjuries([home,away]);}
+function normTeam(v){
+ let x=String(v||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+ const aliases={
+ "sas":"sanantoniospurs","spurs":"sanantoniospurs","sanantoniospurs":"sanantoniospurs",
+ "cle":"clevelandcavaliers","cavs":"clevelandcavaliers","clevelandcavaliers":"clevelandcavaliers",
+ "lal":"losangeleslakers","lakers":"losangeleslakers","losangeleslakers":"losangeleslakers",
+ "lac":"losangelesclippers","clippers":"losangelesclippers","losangelesclippers":"losangelesclippers",
+ "gsw":"goldenstatewarriors","warriors":"goldenstatewarriors","goldenstatewarriors":"goldenstatewarriors",
+ "nyk":"newyorkknicks","knicks":"newyorkknicks","newyorkknicks":"newyorkknicks",
+ "nop":"neworleanspelicans","pelicans":"neworleanspelicans","neworleanspelicans":"neworleanspelicans",
+ "okc":"oklahomacitythunder","thunder":"oklahomacitythunder","oklahomacitythunder":"oklahomacitythunder",
+ "phx":"phoenixsuns","suns":"phoenixsuns","phoenixsuns":"phoenixsuns",
+ "por":"portlandtrailblazers","blazers":"portlandtrailblazers","portlandtrailblazers":"portlandtrailblazers",
+ "utah":"utahjazz","uta":"utahjazz","jazz":"utahjazz","utahjazz":"utahjazz",
+ "bkn":"brooklynnets","nets":"brooklynnets","brooklynnets":"brooklynnets",
+ "cha":"charlottehornets","hornets":"charlottehornets","charlottehornets":"charlottehornets",
+ "was":"washingtonwizards","wizards":"washingtonwizards","washingtonwizards":"washingtonwizards",
+ "bos":"bostonceltics","celtics":"bostonceltics","bostonceltics":"bostonceltics",
+ "den":"denvernuggets","nuggets":"denvernuggets","denvernuggets":"denvernuggets",
+ "dal":"dallasmavericks","mavericks":"dallasmavericks","dallasmavericks":"dallasmavericks",
+ "mia":"miamiheat","heat":"miamiheat","miamiheat":"miamiheat",
+ "mil":"milwaukeebucks","bucks":"milwaukeebucks","milwaukeebucks":"milwaukeebucks",
+ "hou":"houstonrockets","rockets":"houstonrockets","houstonrockets":"houstonrockets",
+ "min":"minnesotatimberwolves","timberwolves":"minnesotatimberwolves","minnesotatimberwolves":"minnesotatimberwolves",
+ "orl":"orlandomagic","magic":"orlandomagic","orlandomagic":"orlandomagic",
+ "ind":"indianapacers","pacers":"indianapacers","indianapacers":"indianapacers",
+ "det":"detroitpistons","pistons":"detroitpistons","detroitpistons":"detroitpistons",
+ "tor":"torontoraptors","raptors":"torontoraptors","torontoraptors":"torontoraptors",
+ "atl":"atlantahawks","hawks":"atlantahawks","atlantahawks":"atlantahawks",
+ "mem":"memphisgrizzlies","grizzlies":"memphisgrizzlies","memphisgrizzlies":"memphisgrizzlies",
+ "sac":"sacramentokings","kings":"sacramentokings","sacramentokings":"sacramentokings",
+ "chi":"chicagobulls","bulls":"chicagobulls","chicagobulls":"chicagobulls",
+ "phi":"philadelphia76ers","76ers":"philadelphia76ers","sixers":"philadelphia76ers","philadelphia76ers":"philadelphia76ers"
+ };
+ return aliases[x]||x;
+}
+function sideName(side){if(!side)return "";if(typeof side==="string")return side;return side.name||side.short_name||side.abbreviation||side.team_name||"";}
+function gameStatus(g){let s=g.status;if(typeof s==="object")s=s?.description||s?.name||s?.short_name||s?.state||"";return String(s||"Scheduled");}
+async function loadContext(){
+ $("gameInfo").textContent="Checking the NBA schedule…";
+ try{
+  let all=[],offset=0,limit=100,total=Infinity;
+  while(offset<total&&offset<1000){
+   let j=await api(`/v1/matches?sport=basketball&league=nba&limit=${limit}&offset=${offset}`);
+   let batch=arr(j);all.push(...batch);
+   total=Number(j.pagination?.total??all.length);
+   if(batch.length<limit)break;
+   offset+=limit;
+  }
+  const teamKey=normTeam(selected.team_name||selected.team||selected.current_team||"");
+  const now=Date.now();
+  let candidates=all.filter(g=>{
+   const h=sideName(g.home),a=sideName(g.away);
+   const same=normTeam(h)===teamKey||normTeam(a)===teamKey;
+   const raw=g.kickoff_utc||g.game_date;
+   const dt=raw?new Date(raw).getTime():NaN;
+   const st=gameStatus(g).toLowerCase();
+   const notFinished=!/final|complete|finished|cancelled|postponed/.test(st);
+   return same&&!Number.isNaN(dt)&&dt>=now-3*60*60*1000&&notFinished;
+  }).sort((x,y)=>new Date(x.kickoff_utc||x.game_date)-new Date(y.kickoff_utc||y.game_date));
+  currentGame=candidates[0]||null;
+  if(!currentGame){
+   $("gameInfo").innerHTML=`<span class="warn">No upcoming game matched ${esc(selected.team_name||"the selected player's team")} in the provider's NBA schedule.</span><p class="muted">The player profile's team assignment may be missing or outdated. The schedule was checked using team names and abbreviations.</p>`;
+   $("teamComparison").textContent="No opponent found, so a comparison cannot be calculated.";
+   $("matchupInfo").textContent="No scheduled matchup found.";
+   await loadInjuries([]);return;
+  }
+  const home=sideName(currentGame.home),away=sideName(currentGame.away);
+  const isHome=normTeam(home)===teamKey,opp=isHome?away:home;
+  const kickoff=currentGame.kickoff_utc||currentGame.game_date;
+  $("gameInfo").innerHTML=`<div class="grid2"><div class="teamcard"><small class="muted">PLAYER'S TEAM</small><h2>${esc(home===selected.team_name||away===selected.team_name?selected.team_name:(isHome?home:away))}</h2><span class="badge">${isHome?"HOME":"AWAY"}</span></div><div class="teamcard"><small class="muted">OPPONENT</small><h2>${esc(opp)}</h2><span class="badge">OPPOSING TEAM</span></div></div><p>${esc(dateFmt(kickoff))} · ${esc(gameStatus(currentGame))}</p><p class="muted">Schedule source: Big Balls NBA match list. Times are displayed in your device's local timezone.</p>`;
+  try{
+   const matchupId=currentGame.match_id||currentGame.nba_game_id||currentGame.id;
+   if(!matchupId)throw Error("The schedule row did not include a matchup identifier.");
+   let m=await api(`/v1/nba/games/${encodeURIComponent(matchupId)}/matchup`);
+   let d=m.data||m;
+   $("matchupInfo").innerHTML=`<p class="muted">Matchup intelligence from the provider:</p><pre>${esc(JSON.stringify(d,null,2))}</pre>`;
+   renderTeamComparison(d,home,away);
+  }catch(e){
+   $("matchupInfo").innerHTML=`<span class="muted">The game was found, but detailed matchup data is unavailable: ${esc(e.message)}</span>`;
+   $("teamComparison").textContent="The opponent is confirmed, but team comparison data was not returned for this game.";
+  }
+  await loadInjuries([home,away]);
+ }catch(e){
+  $("gameInfo").innerHTML=`<span class="error">Schedule could not load: ${esc(e.message)}</span>`;
+  $("teamComparison").textContent="Schedule unavailable.";
+  $("matchupInfo").textContent="Matchup unavailable.";
+ }
+}
 function findTeamObjects(obj){let found=[];function walk(x,path=""){if(!x||typeof x!=="object")return;if(Array.isArray(x)){x.forEach((v,i)=>walk(v,path+"["+i+"]"));return;}let keys=Object.keys(x);if(keys.some(k=>/team|points|rebounds|assists|win|loss/i.test(k)))found.push({path,obj:x});keys.forEach(k=>walk(x[k],path?path+"."+k:k));}walk(obj);return found.slice(0,30);}
 function renderTeamComparison(d,home,away){let sections=findTeamObjects(d);let text=sections.map(s=>`<div class="metric"><b>${esc(s.path||"Team data")}</b><span>${esc(JSON.stringify(s.obj).slice(0,220))}</span></div>`).join("");$("teamComparison").innerHTML=`<div class="grid2"><div class="teamcard"><b>${esc(home)}</b><div class="muted">Home team</div></div><div class="teamcard"><b>${esc(away)}</b><div class="muted">Away team</div></div></div><h3>Provider comparison data</h3>${text||'<p class="muted">No comparison fields were populated.</p>'}`;}
 async function loadInjuries(teams){try{let j=await api(`/v1/injuries?sport=basketball`);let items=j?.data?.injuries||arr(j);let filtered=items.filter(x=>{let tn=teamName(x.player?.team||x.team);return !teams.length||teams.some(t=>t.toLowerCase()===tn.toLowerCase());});$("injuryInfo").innerHTML=filtered.length?filtered.map(x=>`<div class="playerrow"><span><b>${esc(x.player?.name||x.name||"Unknown player")}</b><br><small class="muted">${esc(teamName(x.player?.team||x.team))} · ${esc(x.injury_type||"Injury details not listed")} · ${esc(x.comment||"")}</small></span><span class="badge">${esc(x.status||"Unknown")}</span></div>`).join(""):'<p class="muted">No active injury reports returned for these teams. This does not guarantee every player is healthy; check report freshness.</p>';}catch(e){$("injuryInfo").textContent="Injury report unavailable: "+e.message;}}
