@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -36,8 +37,8 @@ button{border:0;border-radius:8px;padding:11px;font-weight:bold;cursor:pointer}
 .barvalue{font-size:10px;margin-bottom:4px}.game{font-size:9px;color:var(--muted);margin-top:5px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .teamcard{background:var(--panel2);border-radius:9px;padding:12px}
-.metric{display:flex;justify-content:space-between;border-bottom:1px solid #30405a;padding:7px;font-size:12px;gap:8px}
-.playerrow{display:flex;justify-content:space-between;align-items:center;background:var(--panel2);padding:9px;border-radius:8px;margin-top:6px}
+.metric{display:flex;justify-content:space-between;border-bottom:1px solid #30405a;padding:9px;font-size:12px;gap:8px}
+.playerrow{display:flex;justify-content:space-between;align-items:center;background:var(--panel2);padding:9px;border-radius:8px;margin-top:6px;gap:8px}
 .badge{display:inline-block;padding:4px 7px;border-radius:6px;background:#26364d;color:#d8e2f0;font-size:11px}
 .warn{color:#ffbd70}.error{color:#ff8b94}
 pre{white-space:pre-wrap;word-break:break-word;color:#c7d4e7;font-size:11px;max-height:260px;overflow:auto}
@@ -242,6 +243,101 @@ function gameStatus(g){
  if(typeof s==="object")s=s?.description||s?.name||s?.short_name||s?.state||"";
  return String(s||"Scheduled");
 }
+
+/* FORMATTED TEAM COMPARISON AND HEAD-TO-HEAD */
+function getVal(obj,keys){
+ for(const key of keys){
+  const value=key.split(".").reduce((a,k)=>a?.[k],obj);
+  if(value!==undefined&&value!==null&&typeof value!=="object")return value;
+ }
+ return null;
+}
+function metric(label,value){
+ if(value===null||value===undefined)return "";
+ return `<div class="metric"><span>${esc(label)}</span><b>${esc(value)}</b></div>`;
+}
+function renderTeamComparison(d,home,away){
+ const meta=d.match_meta||{};
+ const ht=d.home_team||{};
+ const at=d.away_team||{};
+ const homeScore=meta.home_score??ht.score;
+ const awayScore=meta.away_score??at.score;
+ const homeStats=ht.statistics||ht.stats||ht;
+ const awayStats=at.statistics||at.stats||at;
+
+ const fields=[
+  ["Points",["points","pts"]],
+  ["Rebounds",["rebounds","reb"]],
+  ["Assists",["assists","ast"]],
+  ["Steals",["steals","stl"]],
+  ["Blocks",["blocks","blk"]],
+  ["Turnovers",["turnovers","tov"]],
+  ["Field Goal %",["field_goal_percentage","fg_pct","fg_percentage"]],
+  ["3-Point %",["three_point_percentage","three_pct","fg3_pct"]]
+ ];
+
+ let rows=fields.map(([label,keys])=>{
+  const h=getVal(homeStats,keys);
+  const a=getVal(awayStats,keys);
+  if(h===null&&a===null)return "";
+  return `<div class="metric"><span>${esc(label)}</span><b>${esc(h??"—")} – ${esc(a??"—")}</b></div>`;
+ }).join("");
+
+ $("teamComparison").innerHTML=`
+  <div class="grid2">
+   <div class="teamcard">
+    <div class="muted">HOME TEAM</div>
+    <h2>${esc(home)}</h2>
+    <h1>${esc(homeScore??"—")}</h1>
+   </div>
+   <div class="teamcard">
+    <div class="muted">AWAY TEAM</div>
+    <h2>${esc(away)}</h2>
+    <h1>${esc(awayScore??"—")}</h1>
+   </div>
+  </div>
+  <h3>Available Team Statistics</h3>
+  ${rows||'<p class="muted">Detailed team statistics were not included in the provider response. Team comparison will show them when available.</p>'}
+ `;
+}
+function renderMatchupInfo(d,home,away){
+ const meta=d.match_meta||{};
+ const h2h=d.h2h||{};
+ const games=h2h.current_season||[];
+
+ const gamesHTML=games.map(g=>`
+  <div class="playerrow">
+   <span>
+    <b>${esc(g.game_date||"Date unavailable")}</b>
+    <br><small class="muted">Score: ${esc(g.home_score??"—")} – ${esc(g.away_score??"—")}</small>
+   </span>
+   <span class="badge">${esc(g.winner||"Result unavailable")}</span>
+  </div>
+ `).join("");
+
+ const record=h2h.home_team_all_time_record_vs_away;
+
+ $("matchupInfo").innerHTML=`
+  <div class="teamcard">
+   <h3>${esc(home)} vs ${esc(away)}</h3>
+   <span class="badge">${esc(meta.status||"Status unavailable")}</span>
+   ${metric("Scheduled",dateFmt(meta.scheduled_at))}
+   ${metric("Venue",meta.venue)}
+   ${metric("Stage",meta.stage)}
+   ${metric("Home score",meta.home_score)}
+   ${metric("Away score",meta.away_score)}
+  </div>
+  <h3>Head-to-Head This Season</h3>
+  ${gamesHTML||'<p class="muted">No head-to-head games available.</p>'}
+  <h3>All-Time Record</h3>
+  <div class="teamcard">
+   <b>${esc(home)} vs ${esc(away)}</b>
+   <h2>${esc(record||"Record unavailable")}</h2>
+   <p class="muted">Provider-reported home-team record against away team.</p>
+  </div>
+ `;
+}
+
 async function loadContext(){
  $("gameInfo").textContent="Checking the NBA schedule…";
  try{
@@ -256,28 +352,41 @@ async function loadContext(){
   let candidates=all.filter(g=>{
    const h=sideName(g.home),a=sideName(g.away);
    const same=normTeam(h)===teamKey||normTeam(a)===teamKey;
-   const raw=g.kickoff_utc||g.game_date;
+   const raw=g.kickoff_utc||g.game_date||g.scheduled_at;
    const dt=raw?new Date(raw).getTime():NaN;
    const st=gameStatus(g).toLowerCase();
    return same&&!Number.isNaN(dt)&&dt>=now-3*60*60*1000&&!/final|complete|finished|cancelled|postponed/.test(st);
-  }).sort((x,y)=>new Date(x.kickoff_utc||x.game_date)-new Date(y.kickoff_utc||y.game_date));
+  }).sort((x,y)=>new Date(x.kickoff_utc||x.game_date||x.scheduled_at)-new Date(y.kickoff_utc||y.game_date||y.scheduled_at));
+
   currentGame=candidates[0]||null;
+
   if(!currentGame){
    $("gameInfo").innerHTML=`<span class="warn">No upcoming game matched ${esc(selected.team_name||"the selected player's team")} in the provider's NBA schedule.</span>`;
    $("teamComparison").textContent="No opponent found, so a comparison cannot be calculated.";
    $("matchupInfo").textContent="No scheduled matchup found.";
    await loadInjuries([]);return;
   }
+
   const home=sideName(currentGame.home),away=sideName(currentGame.away);
-  const isHome=normTeam(home)===teamKey,opp=isHome?away:home;
-  const kickoff=currentGame.kickoff_utc||currentGame.game_date;
-  $("gameInfo").innerHTML=`<div class="grid2"><div class="teamcard"><small class="muted">PLAYER'S TEAM</small><h2>${esc(isHome?home:away)}</h2><span class="badge">${isHome?"HOME":"AWAY"}</span></div><div class="teamcard"><small class="muted">OPPONENT</small><h2>${esc(opp)}</h2><span class="badge">OPPOSING TEAM</span></div></div><p>${esc(dateFmt(kickoff))} · ${esc(gameStatus(currentGame))}</p><p class="muted">Schedule source: Big Balls NBA match list. Times are displayed in your device's local timezone.</p>`;
+  const isHome=normTeam(home)===teamKey;
+  const opp=isHome?away:home;
+  const kickoff=currentGame.kickoff_utc||currentGame.game_date||currentGame.scheduled_at;
+
+  $("gameInfo").innerHTML=`
+   <div class="grid2">
+    <div class="teamcard"><small class="muted">PLAYER'S TEAM</small><h2>${esc(isHome?home:away)}</h2><span class="badge">${isHome?"HOME":"AWAY"}</span></div>
+    <div class="teamcard"><small class="muted">OPPONENT</small><h2>${esc(opp)}</h2><span class="badge">OPPOSING TEAM</span></div>
+   </div>
+   <p>${esc(dateFmt(kickoff))} · ${esc(gameStatus(currentGame))}</p>
+   <p class="muted">Schedule source: Big Balls NBA match list. Times are displayed in your device's local timezone.</p>
+  `;
+
   try{
    const matchupId=currentGame.match_id||currentGame.nba_game_id||currentGame.id;
    if(!matchupId)throw Error("The schedule row did not include a matchup identifier.");
    let m=await api(`/v1/nba/games/${encodeURIComponent(matchupId)}/matchup`);
    let d=m.data||m;
-   $("matchupInfo").innerHTML=`<p class="muted">Matchup intelligence from the provider:</p><pre>${esc(JSON.stringify(d,null,2))}</pre>`;
+   renderMatchupInfo(d,home,away);
    renderTeamComparison(d,home,away);
   }catch(e){
    $("matchupInfo").innerHTML=`<span class="muted">The game was found, but detailed matchup data is unavailable: ${esc(e.message)}</span>`;
@@ -290,22 +399,6 @@ async function loadContext(){
   $("matchupInfo").textContent="Matchup unavailable.";
   $("injuryInfo").innerHTML=`<a href="${OFFICIAL_INJURY_URL}" target="_blank" rel="noopener">Open official NBA injury report</a>`;
  }
-}
-function findTeamObjects(obj){
- let found=[];
- function walk(x,path=""){
-  if(!x||typeof x!=="object")return;
-  if(Array.isArray(x)){x.forEach((v,i)=>walk(v,path+"["+i+"]"));return;}
-  let keys=Object.keys(x);
-  if(keys.some(k=>/team|points|rebounds|assists|win|loss/i.test(k)))found.push({path,obj:x});
-  keys.forEach(k=>walk(x[k],path?path+"."+k:k));
- }
- walk(obj);return found.slice(0,30);
-}
-function renderTeamComparison(d,home,away){
- let sections=findTeamObjects(d);
- let text=sections.map(s=>`<div class="metric"><b>${esc(s.path||"Team data")}</b><span>${esc(JSON.stringify(s.obj).slice(0,220))}</span></div>`).join("");
- $("teamComparison").innerHTML=`<div class="grid2"><div class="teamcard"><b>${esc(home)}</b><div class="muted">Home team</div></div><div class="teamcard"><b>${esc(away)}</b><div class="muted">Away team</div></div></div><h3>Provider comparison data</h3>${text||'<p class="muted">No comparison fields were populated.</p>'}`;
 }
 
 /* INJURY REPORT: ONLY THE SELECTED TEAM AND ITS CONFIRMED OPPONENT */
