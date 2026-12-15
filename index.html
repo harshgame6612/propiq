@@ -1,163 +1,141 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PROP IQ</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0;background:#080d18;color:white;font-family:Arial,sans-serif}
-header{background:#101a2d;padding:20px;border-bottom:1px solid #29364b}
-.logo{font-size:27px;font-weight:900}.logo span{color:#ff9d35}
-main{max-width:850px;margin:auto;padding:17px}
-.panel{background:#101a2d;border:1px solid #29364b;border-radius:12px;padding:15px;margin:15px 0}
-h1{font-size:25px}h2{font-size:18px}
-label{display:block;color:#aab7ca;font-size:12px;margin-top:12px}
-select,input{width:100%;padding:12px;background:#080d18;color:white;border:1px solid #35445e;border-radius:8px;margin-top:6px;font-size:15px}
-button{border:0;border-radius:8px;padding:11px;font-weight:bold;cursor:pointer}
-.orange{background:#ff9d35;color:#111827}
-.green{background:#174331;color:#75e3a8}
-.red{background:#46252c;color:#ff8b94}
-.muted{color:#9ba9bd;font-size:12px;line-height:1.5}
-.row{display:flex;gap:8px;align-items:center}
-.row>*{flex:1}
-.tabs{display:flex;gap:7px;margin-top:10px}
-.tabs button{flex:1;background:#1a2940;color:#b9c5d6}
-.tabs button.active{background:#ff9d35;color:#111}
-.chart{height:205px;display:flex;align-items:stretch;gap:5px;padding-top:12px}
-.barcol{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-width:0;position:relative}
-.bar{width:100%;max-width:45px;border-radius:4px 4px 0 0;min-height:2px}
-.barvalue{font-size:11px;margin-bottom:5px}
-.game{font-size:10px;color:#aab7ca;margin-top:6px}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:15px}
-.stat{background:#19263b;padding:12px 5px;border-radius:8px;text-align:center}
-.stat strong{font-size:21px;display:block}
-.stat small{color:#9ba9bd;font-size:10px}
-.player{display:flex;justify-content:space-between;align-items:center;background:#19263b;padding:10px;border-radius:8px;margin-top:7px;gap:8px}
-.player button{padding:8px}
-footer{text-align:center;color:#77869b;font-size:11px;padding:20px}
+:root{color-scheme:dark;--bg:#090b10;--panel:#121722;--line:#252d3b;--muted:#9aa6b8;--orange:#ff8a24;--green:#20c77a;--red:#ff5364;--gray:#8993a3}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f6fa;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:22px 18px 14px;border-bottom:1px solid var(--line);background:#0d1119}header h1{margin:0;color:var(--orange);font-size:27px;letter-spacing:2px}header p{margin:5px 0 0;color:var(--muted);font-size:12px}
+main{max-width:760px;margin:auto;padding:18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:16px;margin-bottom:14px}
+h2{font-size:15px;margin:0 0 13px}.muted,.hint{color:var(--muted);font-size:12px}.row{display:flex;gap:9px;flex-wrap:wrap}input,select,button{font:inherit;border-radius:10px;border:1px solid var(--line);padding:12px;background:#0b1018;color:#f4f6fa;min-width:0}input{flex:1;width:100%}button{cursor:pointer;font-weight:700}button.primary{background:var(--orange);border-color:var(--orange);color:#17100a}button:disabled{opacity:.5;cursor:wait}.market{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.market button{padding:10px 4px}.market button.active,.toggle button.active{border-color:var(--orange);background:#382313;color:#ffb36e}.toggle{display:flex;gap:7px}.toggle button{flex:1}.result{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.stat{background:#0b1018;border-radius:10px;padding:11px}.stat b{display:block;font-size:21px}.stat span{color:var(--muted);font-size:11px}
+#players{margin-top:8px;display:grid;gap:6px}.player{width:100%;text-align:left;background:#0b1018}.player small{display:block;color:var(--muted);font-weight:400}
+.chart{height:220px;display:flex;align-items:flex-end;gap:6px;padding:20px 5px 25px;position:relative;border-bottom:1px solid var(--line);overflow:hidden}.barwrap{height:100%;flex:1;display:flex;align-items:flex-end;justify-content:center;position:relative;min-width:0}.bar{width:min(30px,85%);border-radius:5px 5px 0 0;min-height:2px;position:relative}.bar.hit{background:var(--green)}.bar.miss{background:var(--red)}.bar.push{background:var(--gray)}.barval{position:absolute;bottom:calc(100% + 4px);font-size:10px;color:#dce2ec}.barlabel{position:absolute;top:calc(100% + 7px);font-size:9px;color:var(--muted);white-space:nowrap;transform:rotate(-35deg);transform-origin:top center}
+.line{position:absolute;left:0;right:0;border-top:2px dashed var(--orange);z-index:2;pointer-events:none}.line span{position:absolute;right:2px;top:-17px;color:var(--orange);font-size:10px;background:var(--panel);padding:1px 4px}
+.status{margin-top:10px;color:var(--muted);font-size:13px;white-space:pre-wrap}.warning{font-size:12px;line-height:1.5;color:var(--muted)}footer{text-align:center;color:#697486;font-size:11px;padding:15px}
+@media(max-width:430px){main{padding:12px}.panel{padding:13px}.result{grid-template-columns:repeat(2,1fr)}.market{grid-template-columns:repeat(4,1fr)}}
 </style>
 </head>
 <body>
-<header>
-<div class="logo">PROP <span>IQ</span></div>
-<div class="muted">NBA PLAYER PROPS ANALYSIS</div>
-</header>
+<header><h1>PROP IQ</h1><p>NBA PLAYER PROPS • DATA-DRIVEN ANALYSIS</p></header>
 <main>
-<h1>Performance Analyzer</h1>
-<p class="muted">Analyze game-by-game performance against a selected prop line.</p>
-
-<div class="panel">
-<h2>Player & Prop Settings</h2>
-<label>Player</label>
-<select id="player">
-<option>LeBron James</option>
-<option>Stephen Curry</option>
-<option>Nikola Jokic</option>
-<option>Jayson Tatum</option>
-<option>Luka Doncic</option>
-<option>Giannis Antetokounmpo</option>
-<option>Kevin Durant</option>
-<option>Anthony Edwards</option>
-<option>Shai Gilgeous-Alexander</option>
-<option>Joel Embiid</option>
-</select>
-<label>Prop Market</label>
-<select id="market" onchange="updateChart()">
-<option value="PTS">Points (PTS)</option>
-<option value="REB">Rebounds (REB)</option>
-<option value="AST">Assists (AST)</option>
-<option value="3PM">3-Pointers Made (3PM)</option>
-<option value="STL">Steals (STL)</option>
-<option value="BLK">Blocks (BLK)</option>
-<option value="PRA">Points + Rebounds + Assists (PRA)</option>
-</select>
-<div class="row">
-<div><label>Prop Line</label><input id="line" type="number" step="0.5" value="1.5" oninput="updateChart()"></div>
-<div><label>Prediction</label><select id="side" onchange="updateChart()"><option>OVER</option><option>UNDER</option></select></div>
+<section class="panel">
+<h2>1. Find a player</h2>
+<div class="row"><input id="search" placeholder="Search NBA player (e.g. LeBron James)"><button class="primary" id="searchBtn">SEARCH</button></div>
+<div id="players"></div><div id="selected" class="status">No player selected.</div>
+</section>
+<section class="panel">
+<h2>2. Choose your prop</h2>
+<div class="market" id="markets">
+<button class="active" data-market="pts">PTS</button><button data-market="reb">REB</button><button data-market="ast">AST</button><button data-market="fg3m">3PM</button><button data-market="stl">STL</button><button data-market="blk">BLK</button><button data-market="pra">PRA</button>
 </div>
-<label>Games to Analyze</label>
-<div class="tabs">
-<button id="g5" onclick="setGames(5)">Last 5</button>
-<button id="g10" class="active" onclick="setGames(10)">Last 10</button>
-<button id="g20" onclick="setGames(20)">Last 20</button>
+<p class="muted">Prop line and direction</p>
+<div class="row"><input id="line" type="number" min="0" step="0.5" placeholder="Enter line (e.g. 24.5)"><select id="direction"><option value="over">OVER</option><option value="under">UNDER</option></select></div>
+<p class="muted">Games to analyze</p><div class="toggle" id="windows"><button data-n="5">LAST 5</button><button class="active" data-n="10">LAST 10</button><button data-n="20">LAST 20</button></div>
+<p style="margin-top:14px"><button class="primary" id="confirm" style="width:100%">CONFIRM & ANALYZE</button></p>
+<div id="status" class="status">Choose a player, enter a line, then confirm.</div>
+</section>
+<section class="panel" id="analysis" hidden>
+<h2 id="analysisTitle">Prop analysis</h2>
+<div class="result">
+<div class="stat"><b id="rate">—</b><span>HIT RATE</span></div>
+<div class="stat"><b id="hits">—</b><span>HITS</span></div>
+<div class="stat"><b id="misses">—</b><span>MISSES</span></div>
+<div class="stat"><b id="pushes">—</b><span>PUSHES</span></div>
 </div>
-</div>
-
-<div class="panel">
-<h2 id="chartTitle">Game Performance</h2>
-<div class="muted">Green = successful pick · Red = unsuccessful pick</div>
-<div id="chart" class="chart"></div>
-<div class="stats">
-<div class="stat"><strong id="hitRate">0%</strong><small>HIT RATE</small></div>
-<div class="stat"><strong id="hits">0</strong><small>HITS</small></div>
-<div class="stat"><strong id="misses">0</strong><small>MISSES</small></div>
-</div>
-<p class="muted" id="lineInfo"></p>
-</div>
-
-<div class="panel">
-<h2>Player Exclusion</h2>
-<p class="muted">Exclude a player from a future team scenario. This demo does not yet recalculate teammate statistics.</p>
-<div id="active"></div>
-<h3>Excluded Players</h3>
-<div id="excluded"></div>
-</div>
-<p class="muted">DEMO VERSION: Chart values are fictional examples, not actual player game logs or predictions.</p>
+<p class="muted" id="summary"></p>
+<div class="chart" id="chart"></div>
+<p class="warning">Green = hit • Red = miss • Gray = push. This analysis uses the selected player's historical game logs. It is a statistical reference, not a guarantee or betting advice.</p>
+</section>
+<section class="panel">
+<h2>Data coverage</h2>
+<p class="warning">Currently connected: player search and historical game logs. Opponent defensive rankings, live injury reports, confirmed lineups, head-to-head splits, and teammate on/off impact are not yet connected. PROP IQ will not invent those statistics.</p>
+</section>
+<footer>PROP IQ • Independent analysis tool</footer>
 </main>
-<footer>PROP IQ · Built for NBA player props analysis</footer>
-
 <script>
-const demo={
-PTS:[25,31,18,27,34,22,29,16,30,26,21,35,24,19,28,32,20,27,33,23],
-REB:[8,10,6,9,11,7,8,5,12,9,6,10,7,8,11,9,5,10,8,7],
-AST:[7,9,5,8,11,6,7,4,10,8,5,9,6,7,11,8,4,9,7,6],
-"3PM":[2,3,1,4,0,2,1,3,1,2,4,2,0,3,1,2,3,1,4,2],
-STL:[1,2,0,3,1,1,2,0,2,1,3,1,0,2,1,2,1,0,3,1],
-BLK:[1,0,2,1,0,1,3,0,1,2,0,1,2,0,1,3,1,0,2,1],
-PRA:[38,45,29,41,51,35,44,27,52,43,32,49,36,39,50,45,29,46,48,34]
-};
-let gameCount=10;
-let activePlayers=["LeBron James","Stephen Curry","Nikola Jokic","Jayson Tatum","Luka Doncic","Giannis Antetokounmpo","Kevin Durant","Anthony Edwards","Shai Gilgeous-Alexander","Joel Embiid"];
-let excludedPlayers=[];
-
-function setGames(n){
-gameCount=n;
-[5,10,20].forEach(x=>document.getElementById("g"+x).classList.toggle("active",x===n));
-updateChart();
+const API='https://propiq-api.johnlloydxianyves.workers.dev';
+let player=null,market='pts',windowSize=10,games=[];
+const $=id=>document.getElementById(id);
+function setStatus(msg){$('status').textContent=msg}
+async function api(path){
+ const r=await fetch(API+path,{headers:{Accept:'application/json'}});
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok||j.error)throw new Error(j.error?.message||j.message||`Request failed (${r.status})`);
+ return j.data??j;
 }
-function updateChart(){
-const market=document.getElementById("market").value;
-const line=Number(document.getElementById("line").value);
-const side=document.getElementById("side").value;
-const values=demo[market].slice(-gameCount);
-let hits=0,misses=0;
-const max=Math.max(...values,line,1)*1.2;
-document.getElementById("chartTitle").textContent=market+" · Last "+gameCount+" Games";
-document.getElementById("chart").innerHTML=values.map((v,i)=>{
-const success=side==="OVER"?v>line:v<line;
-if(success)hits++;else misses++;
-return `<div class="barcol">
-<span class="barvalue">${v}</span>
-<div class="bar" style="height:${Math.max(2,v/max*145)}px;background:${success?"#16a36a":"#d64b52"}"></div>
-<span class="game">${i+1}</span>
-</div>`;
-}).join("");
-document.getElementById("hits").textContent=hits;
-document.getElementById("misses").textContent=misses;
-document.getElementById("hitRate").textContent=Math.round(hits/gameCount*100)+"%";
-document.getElementById("lineInfo").textContent=side+" "+line+" "+market+" · "+hits+" successful games out of "+gameCount+". A result exactly equal to the line is not a hit.";
+$('searchBtn').onclick=searchPlayers;
+$('search').addEventListener('keydown',e=>{if(e.key==='Enter')searchPlayers()});
+async function searchPlayers(){
+ const q=$('search').value.trim();if(!q)return;
+ $('players').innerHTML='';$('selected').textContent='Searching...';
+ try{
+  const data=await api('/api/v1/players?sport=basketball&league=nba&name='+encodeURIComponent(q));
+  const list=Array.isArray(data)?data:(data.players||data.results||[]);
+  if(!list.length){$('selected').textContent='No players found. Try another spelling.';return}
+  $('players').innerHTML='';
+  list.slice(0,12).forEach(p=>{
+   const b=document.createElement('button');b.className='player';
+   const name=p.full_name||p.name||[p.first_name,p.last_name].filter(Boolean).join(' ')||'Unknown player';
+   b.innerHTML=`${escapeHtml(name)}<small>${escapeHtml(p.team_name||p.team||'NBA player')}</small>`;
+   b.onclick=()=>{player={...p,name};$('selected').textContent='Selected: '+name;$('players').innerHTML=''};
+   $('players').appendChild(b);
+  });
+  $('selected').textContent='Choose the correct player from the results.';
+ }catch(e){$('selected').textContent='Player search error: '+e.message}
 }
-function renderPlayers(){
-document.getElementById("active").innerHTML=activePlayers.map((p,i)=>`<div class="player"><span>${escapeHTML(p)}</span><button class="red" onclick="exclude(${i})">X</button></div>`).join("")||'<p class="muted">No active players.</p>';
-document.getElementById("excluded").innerHTML=excludedPlayers.map((p,i)=>`<div class="player"><span>${escapeHTML(p)}</span><button class="green" onclick="restore(${i})">+ Add back</button></div>`).join("")||'<p class="muted">No excluded players.</p>';
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+document.querySelectorAll('[data-market]').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('[data-market]').forEach(x=>x.classList.remove('active'));b.classList.add('active');market=b.dataset.market;
+});
+document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('[data-n]').forEach(x=>x.classList.remove('active'));b.classList.add('active');windowSize=+b.dataset.n;
+});
+function valueFor(g){
+ if(market==='pra')return (+g.pts||0)+(+g.reb||0)+(+g.ast||0);
+ return Number(g[market]??0);
 }
-function escapeHTML(s){return s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-function exclude(i){excludedPlayers.push(activePlayers.splice(i,1)[0]);renderPlayers();}
-function restore(i){activePlayers.push(excludedPlayers.splice(i,1)[0]);renderPlayers();}
-updateChart();
-renderPlayers();
+$('confirm').onclick=analyze;
+async function analyze(){
+ if(!player){setStatus('Please search for and select a player first.');return}
+ const line=Number($('line').value);if($('line').value===''||!Number.isFinite(line)||line<0){setStatus('Enter a valid prop line first.');return}
+ $('confirm').disabled=true;$('analysis').hidden=true;setStatus('Loading real game logs...');
+ try{
+  const id=player.id||player.player_id||player.uuid;
+  if(!id)throw new Error('The player result did not include an ID.');
+  const data=await api('/api/v1/players/'+encodeURIComponent(id)+'/gamelog');
+  let list=Array.isArray(data)?data:(data.games||data.gamelog||data.results||[]);
+  list=list.filter(g=>g.date!=null).sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,windowSize);
+  if(!list.length)throw new Error('No game logs were returned for this player.');
+  games=list;
+  const dir=$('direction').value;let hits=0,misses=0,pushes=0;
+  const vals=list.map(g=>({g,v:valueFor(g)}));
+  vals.forEach(({v})=>{if(v===line)pushes++;else if(dir==='over'?v>line:v<line)hits++;else misses++});
+  const decided=hits+misses;
+  $('analysisTitle').textContent=`${player.name} • ${market.toUpperCase()} ${line} ${dir.toUpperCase()}`;
+  $('rate').textContent=decided?Math.round(hits/decided*100)+'%':'—';
+  $('hits').textContent=hits;$('misses').textContent=misses;$('pushes').textContent=pushes;
+  $('summary').textContent=`Last ${list.length} available games • ${dir.toUpperCase()} ${line} • Pushes excluded from hit-rate calculation.`;
+  drawChart(vals,line,dir);$('analysis').hidden=false;setStatus('Analysis complete using provider game-log data.');
+ }catch(e){setStatus('Could not load analysis: '+e.message)}
+ finally{$('confirm').disabled=false}
+}
+function drawChart(vals,line,dir){
+ const chart=$('chart');chart.innerHTML='';
+ const max=Math.max(line,...vals.map(x=>x.v),1)*1.18;
+ const lineEl=document.createElement('div');lineEl.className='line';
+ lineEl.style.bottom=(25+(line/max)*165)+'px';
+ lineEl.innerHTML='<span>LINE '+line+'</span>';chart.appendChild(lineEl);
+ vals.slice().reverse().forEach(({g,v})=>{
+  const wrap=document.createElement('div');wrap.className='barwrap';
+  const bar=document.createElement('div');bar.className='bar '+(v===line?'push':((dir==='over'?v>line:v<line)?'hit':'miss'));
+  bar.style.height=Math.max(2,(v/max)*165)+'px';
+  const val=document.createElement('span');val.className='barval';val.textContent=v;
+  const label=document.createElement('span');label.className='barlabel';label.textContent=String(g.date).slice(5,10);
+  bar.appendChild(val);wrap.appendChild(bar);wrap.appendChild(label);chart.appendChild(wrap);
+ });
+}
 </script>
 </body>
 </html>
