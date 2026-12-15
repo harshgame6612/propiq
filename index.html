@@ -57,7 +57,6 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .position-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
 .position-card{background:var(--panel2);border-radius:8px;padding:10px 5px;text-align:center}
 .position-card strong{display:block;color:var(--yellow);font-size:17px}
-pre{white-space:pre-wrap;word-break:break-word;color:#c7d4e7;font-size:11px;max-height:260px;overflow:auto}
 footer{text-align:center;color:#778b79;font-size:11px;padding:20px}
 a{color:var(--yellow)}
 @media(max-width:600px){
@@ -91,7 +90,7 @@ a{color:var(--yellow)}
  <div><label>Search NBA players</label><input id="search" placeholder="Type a player name..." autocomplete="off"></div>
  <div><label>Team filter</label><select id="teamFilter"><option value="">ALL NBA TEAMS</option></select></div>
 </div>
-<div class="actions"><button class="orange" id="loadPlayers">LOAD NBA PLAYER DIRECTORY</button><span class="muted" id="directoryStatus">Search by name or load the full directory.</span></div>
+<div class="actions"><button class="orange" id="loadPlayers">LOAD NBA PLAYER DIRECTORY</button><span class="muted" id="directoryStatus">Search by name or load the directory.</span></div>
 <div id="playerResults"></div>
 <p class="muted" id="selectedPlayer">No player selected.</p>
 </div>
@@ -125,7 +124,11 @@ a{color:var(--yellow)}
 
 <div class="panel"><h2>3. Game & Opponent</h2><div id="gameInfo" class="muted">Select a player and analyze to find the next scheduled opponent.</div></div>
 <div class="panel"><h2>4. Team Comparison</h2><div id="teamComparison" class="muted">Team statistics and matchup context will appear when a scheduled game is available.</div></div>
-<div class="panel"><h2>5. Head-to-Head & Matchup Intelligence</h2><div id="matchupInfo" class="muted">Waiting for a scheduled matchup.</div></div>
+<div class="panel">
+<h2>5. Head-to-Head & Matchup Intelligence</h2>
+<p class="muted">Previous completed games between the selected teams, including their actual scores and results.</p>
+<div id="matchupInfo" class="muted">Waiting for a scheduled matchup.</div>
+</div>
 
 <div class="panel">
 <h2>6. Player vs. Opponent Team</h2>
@@ -229,6 +232,9 @@ const OFFICIAL_INJURY_URL="https://www.nba.com/players/injury-report";
 let players=[],selected=null,logs=[],gameCount=10;
 let currentGame=null,currentOpponent=null,scheduleGames=[];
 let teamGameCount=5;
+let scheduleLoaded=false;
+let playerSearchTimer=null;
+let directoryLoaded=false;
 
 const $=id=>document.getElementById(id);
 
@@ -282,24 +288,25 @@ document.querySelectorAll("[data-page]").forEach(button=>{
  });
 });
 
-/* TEAM DROPDOWNS: POPULATE ALL 30 TEAMS IMMEDIATELY */
+/* TEAM DROPDOWNS */
 function populateTeamChoices(){
  const options='<option value="">Select a team</option>'+
  NBA_TEAMS.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join("");
-
- const oldA=$("teamA").value;
- const oldB=$("teamB").value;
-
+ const oldA=$("teamA").value,oldB=$("teamB").value;
  $("teamA").innerHTML=options;
  $("teamB").innerHTML=options;
-
- if(oldA) $("teamA").value=oldA;
- if(oldB) $("teamB").value=oldB;
+ if(oldA)$("teamA").value=oldA;
+ if(oldB)$("teamB").value=oldB;
 }
 
+/* PLAYER DIRECTORY */
 function renderSearch(){
- let q=$("search").value.toLowerCase(),team=$("teamFilter").value;
- let list=players.filter(p=>(!q||p.name?.toLowerCase().includes(q))&&(!team||p.team_name===team)).slice(0,100);
+ const q=$("search").value.toLowerCase().trim();
+ const team=$("teamFilter").value;
+ const list=players.filter(p=>
+  (!q||p.name?.toLowerCase().includes(q))&&
+  (!team||normTeam(p.team_name)===normTeam(team))
+ ).slice(0,100);
 
  $("playerResults").innerHTML=list.map(p=>`
   <div class="result" data-id="${esc(p.id)}">
@@ -308,60 +315,68 @@ function renderSearch(){
   </div>
  `).join("")||'<p class="muted">No matching players in the loaded directory.</p>';
 
- document.querySelectorAll(".result").forEach(el=>el.onclick=()=>choosePlayer(el.dataset.id));
+ document.querySelectorAll(".result").forEach(el=>{
+  el.onclick=()=>choosePlayer(el.dataset.id);
+ });
 }
 
+/* Load only the first directory page for speed */
 async function loadDirectory(){
  try{
   $("directoryStatus").textContent="Loading NBA players…";
-  let all=[],limit=200,offset=0,total=Infinity;
+  $("loadPlayers").disabled=true;
 
-  while(offset<total&&offset<10000){
-   let j=await api(`/v1/players?sport=basketball&league=nba&limit=${limit}&offset=${offset}`);
-   let a=arr(j);
-   all.push(...a);
-   total=j.pagination?.total??all.length;
-   if(a.length<limit)break;
-   offset+=limit;
-  }
+  const j=await api("/v1/players?sport=basketball&league=nba&limit=200&offset=0");
+  players=arr(j).filter(p=>p.name);
+  directoryLoaded=true;
 
-  players=all.filter(p=>p.name);
-  let teams=[...new Set(players.map(p=>p.team_name).filter(Boolean))].sort();
+  const teams=[...new Set(players.map(p=>p.team_name).filter(Boolean))].sort();
+  $("teamFilter").innerHTML='<option value="">ALL NBA TEAMS</option>'+
+   teams.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join("");
 
-  $("teamFilter").innerHTML='<option value="">ALL NBA TEAMS</option>'+teams.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join("");
-  $("directoryStatus").textContent=`Loaded ${players.length} available NBA player records. May include former players.`;
+  $("directoryStatus").textContent=`Loaded ${players.length} player records. Use search to find other players.`;
   renderSearch();
  }catch(e){
   $("directoryStatus").innerHTML=`<span class="error">${esc(e.message)}</span>`;
+ }finally{
+  $("loadPlayers").disabled=false;
  }
 }
 
+/* Search without replacing the main directory */
 async function searchPlayers(){
- let q=$("search").value.trim();
- if(!q){renderSearch();return;}
+ const q=$("search").value.trim();
+ if(!q)return;
  try{
-  let j=await api(`/v1/players?sport=basketball&league=nba&name=${encodeURIComponent(q)}&limit=100`);
-  players=arr(j);
+  $("directoryStatus").textContent="Searching players…";
+  const j=await api(`/v1/players?sport=basketball&league=nba&name=${encodeURIComponent(q)}&limit=100`);
+  const found=arr(j).filter(p=>p.name);
+  const existing=new Map(players.map(p=>[String(p.id),p]));
+  found.forEach(p=>existing.set(String(p.id),p));
+  const oldPlayers=players;
+  players=[...existing.values()];
   renderSearch();
-  $("directoryStatus").textContent=`Found ${players.length} matching records.`;
+  players=oldPlayers.concat(found.filter(p=>!oldPlayers.some(x=>String(x.id)===String(p.id))));
+  $("directoryStatus").textContent=`Search complete. ${found.length} matching players found.`;
  }catch(e){
-  $("directoryStatus").textContent=e.message;
+  $("directoryStatus").textContent=`Search failed: ${e.message}`;
  }
 }
 
 function choosePlayer(id){
- selected=players.find(p=>p.id===id);
+ selected=players.find(p=>String(p.id)===String(id));
  if(!selected)return;
  logs=[];currentGame=null;currentOpponent=null;
  $("selectedPlayer").innerHTML=`Selected: <b>${esc(selected.name)}</b> · ${esc(selected.team_name||"Team not listed")}`;
  $("analysisStatus").textContent="Ready. Tap CONFIRM & ANALYZE.";
- $("scenarioInfo").textContent="Load analysis to fetch teammate roster information if available.";
+ $("scenarioInfo").textContent="Lineup scenario data is not available unless supplied by the provider.";
  $("playerVsOpponent").textContent="Analyze the player to load opponent history.";
  $("opponentChart").innerHTML="";
  $("oppGames").textContent="—";$("oppHitRate").textContent="—";
  $("oppAverage").textContent="—";$("oppBest").textContent="—";$("oppLineInfo").textContent="";
 }
 
+/* PLAYER PROP METRICS */
 function metricValue(g,m){
  let v;
  if(m==="PTS")v=g.pts??g.points;
@@ -375,30 +390,32 @@ function metricValue(g,m){
 }
 
 function drawChart(){
- let m=$("market").value,line=Number($("line").value),side=$("side").value;
- let rows=logs.slice(0,gameCount).reverse();
- let vals=rows.map(g=>metricValue(g,m)).filter(v=>v!==null&&!Number.isNaN(v));
+ const m=$("market").value,line=Number($("line").value),side=$("side").value;
+ const rows=logs.slice(0,gameCount).reverse();
+ const vals=rows.map(g=>metricValue(g,m)).filter(v=>v!==null&&!Number.isNaN(v));
 
  if(!vals.length){
   $("chart").innerHTML="";
-  $("hits").textContent="—";$("misses").textContent="—";$("pushes").textContent="—";$("hitRate").textContent="—";
+  $("hits").textContent="—";$("misses").textContent="—";
+  $("pushes").textContent="—";$("hitRate").textContent="—";
   drawOpponentChart();return;
  }
 
- let max=Math.max(...vals,line,1)*1.18,h=0,mi=0,pu=0;
+ const max=Math.max(...vals,line,1)*1.18;
+ let h=0,mi=0,pu=0;
  $("chartTitle").textContent=`${selected?.name||"Player"} · ${m} · Last ${rows.length} Games`;
 
  $("chart").innerHTML=rows.map((g,i)=>{
-  let v=metricValue(g,m);
+  const v=metricValue(g,m);
   if(v===null)return "";
-  let push=v===line,hit=side==="OVER"?v>line:v<line;
+  const push=v===line,hit=side==="OVER"?v>line:v<line;
   if(push)pu++;else if(hit)h++;else mi++;
-  let color=push?"#8994a6":hit?"#22c55e":"#ef5555";
-  let d=(g.date||g.game_date||"").slice(5,10);
+  const color=push?"#8994a6":hit?"#22c55e":"#ef5555";
+  const d=(g.date||g.game_date||"").slice(5,10);
   return `<div class="barcol"><span class="barvalue">${v}</span><div class="bar" style="height:${Math.max(3,v/max*150)}px;background:${color}"></div><span class="game">${esc(d||`G${i+1}`)}</span></div>`;
  }).join("");
 
- let n=h+mi+pu;
+ const n=h+mi+pu;
  $("hits").textContent=h;$("misses").textContent=mi;$("pushes").textContent=pu;
  $("hitRate").textContent=(n?Math.round(h/n*100):0)+"%";
  $("lineInfo").textContent=`${side} ${line} ${m}: ${h} hits, ${mi} misses, ${pu} pushes.`;
@@ -407,7 +424,7 @@ function drawChart(){
 
 /* TEAM NORMALIZATION */
 function normTeam(v){
- let x=String(v||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+ const x=String(v||"").toLowerCase().replace(/[^a-z0-9]/g,"");
  const aliases={
  sas:"sanantoniospurs",spurs:"sanantoniospurs",sanantoniospurs:"sanantoniospurs",
  cle:"clevelandcavaliers",cavs:"clevelandcavaliers",cavaliers:"clevelandcavaliers",clevelandcavaliers:"clevelandcavaliers",
@@ -479,7 +496,7 @@ function renderTeamComparison(d,home,away){
   ["Field Goal %",["field_goal_percentage","fg_pct","fg_percentage"]],
   ["3-Point %",["three_point_percentage","three_pct","fg3_pct"]]
  ];
- let rows=fields.map(([label,keys])=>{
+ const rows=fields.map(([label,keys])=>{
   const h=getVal(homeStats,keys),a=getVal(awayStats,keys);
   if(h===null&&a===null)return "";
   return `<div class="metric"><span>${esc(label)}</span><b>${esc(h??"—")} – ${esc(a??"—")}</b></div>`;
@@ -494,17 +511,85 @@ function renderTeamComparison(d,home,away){
  ${rows||'<p class="muted">Detailed team statistics were not included in the provider response.</p>'}`;
 }
 
+/* REAL TEAM-TO-TEAM HEAD-TO-HEAD */
 function renderMatchupInfo(d,home,away){
- const meta=d.match_meta||{},h2h=d.h2h||{},games=h2h.current_season||[];
- const gamesHTML=games.map(g=>`
- <div class="playerrow"><span><b>${esc(g.game_date||"Date unavailable")}</b><br><small class="muted">Score: ${esc(g.home_score??"—")} – ${esc(g.away_score??"—")}</small></span><span class="badge">${esc(g.winner||"Result unavailable")}</span></div>`).join("");
- const record=h2h.home_team_all_time_record_vs_away;
+ const keyHome=normTeam(home),keyAway=normTeam(away);
+ const meta=d?.match_meta||{};
+ const providerGames=d?.h2h?.current_season||[];
+
+ const meetings=scheduleGames.filter(g=>{
+  const h=sideName(g.home||g.home_team||g.teams?.home);
+  const a=sideName(g.away||g.away_team||g.teams?.away);
+  const same=(normTeam(h)===keyHome&&normTeam(a)===keyAway)||
+             (normTeam(h)===keyAway&&normTeam(a)===keyHome);
+  const dt=new Date(gameDate(g)||"").getTime();
+  return same&&finishedGame(g)&&Number.isFinite(dt)&&dt<Date.now();
+ }).sort((a,b)=>new Date(gameDate(b))-new Date(gameDate(a)));
+
+ let homeWins=0,awayWins=0;
+ meetings.forEach(g=>{
+  const h=sideName(g.home||g.home_team||g.teams?.home);
+  const s=getScores(g);
+  if(!s.valid)return;
+  const homeSideWon=s.home>s.away;
+  const awaySideWon=s.away>s.home;
+  if(normTeam(h)===keyHome){
+   if(homeSideWon)homeWins++;
+   else if(awaySideWon)awayWins++;
+  }else{
+   if(awaySideWon)homeWins++;
+   else if(homeSideWon)awayWins++;
+  }
+ });
+
+ const gamesHTML=meetings.length?meetings.map(g=>{
+  const h=sideName(g.home||g.home_team||g.teams?.home);
+  const a=sideName(g.away||g.away_team||g.teams?.away);
+  const s=getScores(g);
+  let winner="RESULT UNAVAILABLE",winnerClass="muted";
+  if(s.valid){
+   if(s.home>s.away){winner=normTeam(h)===keyHome?home:away;winnerClass="good"}
+   else if(s.away>s.home){winner=normTeam(a)===keyHome?home:away;winnerClass="good"}
+   else winner="TIED";
+  }
+  return `<div class="team-game">
+   <div class="team-game-top">
+    <b>${esc(h)} vs. ${esc(a)}</b>
+    <span class="badge ${winnerClass}">${esc(winner)}</span>
+   </div>
+   <div class="team-game-score">${s.valid?`${s.home} - ${s.away}`:"Score unavailable"}</div>
+   <div class="muted">${esc(dateFmt(gameDate(g)))}</div>
+  </div>`;
+ }).join(""):"";
+
+ const providerHTML=providerGames.length?providerGames.map(g=>`
+  <div class="team-game">
+   <b>${esc(g.game_date||"Date unavailable")}</b>
+   <div class="team-game-score">${esc(g.home_score??"—")} - ${esc(g.away_score??"—")}</div>
+   <div class="muted">${esc(g.winner||"Provider result")}</div>
+  </div>`).join(""):"";
+
  $("matchupInfo").innerHTML=`
- <div class="teamcard"><h3>${esc(home)} vs ${esc(away)}</h3><span class="badge">${esc(meta.status||"Status unavailable")}</span>
- ${metric("Scheduled",dateFmt(meta.scheduled_at))}${metric("Venue",meta.venue)}${metric("Stage",meta.stage)}${metric("Home score",meta.home_score)}${metric("Away score",meta.away_score)}</div>
- <h3>Head-to-Head This Season</h3>
- ${gamesHTML||'<p class="muted">No head-to-head games available.</p>'}
- <h3>All-Time Record</h3><div class="teamcard"><b>${esc(home)} vs ${esc(away)}</b><h2>${esc(record||"Record unavailable")}</h2><p class="muted">Provider-reported home-team record against away team.</p></div>`;
+ <div class="teamcard">
+  <div class="muted">HEAD-TO-HEAD RECORD FROM AVAILABLE SCHEDULE GAMES</div>
+  <h2>${esc(home)} vs. ${esc(away)}</h2>
+  <div class="stats">
+   <div class="stat"><strong>${homeWins}</strong><small>${esc(home)} WINS</small></div>
+   <div class="stat"><strong>${awayWins}</strong><small>${esc(away)} WINS</small></div>
+   <div class="stat"><strong>${meetings.length}</strong><small>PREVIOUS MEETINGS</small></div>
+   <div class="stat"><strong>${meetings.filter(g=>getScores(g).valid).length}</strong><small>WITH SCORES</small></div>
+  </div>
+ </div>
+ <h3>Previous Head-to-Head Games</h3>
+ ${gamesHTML||'<p class="muted">No previous meetings were found in the schedule records currently available.</p>'}
+ ${!meetings.length&&providerHTML?`<h3>Provider Head-to-Head Records</h3>${providerHTML}`:""}
+ <p class="muted">Only completed games with identifiable teams and dates are counted. Historical coverage depends on the games returned by the provider.</p>
+ <div class="teamcard">
+  <h3>Upcoming Matchup</h3>
+  ${metric("Status",meta.status||gameStatus(currentGame)||"Scheduled")}
+  ${metric("Scheduled",dateFmt(meta.scheduled_at||gameDate(currentGame)))}
+  ${metric("Venue",meta.venue)}
+ </div>`;
 }
 
 /* PLAYER VS OPPONENT */
@@ -513,7 +598,8 @@ function getOpponentGames(){
  return logs.filter(g=>{
   const opponentName=g.opponent||g.opponent_name||g.opponent_team||g.opp;
   const opponentAbbr=g.abbr||g.opponent_abbr||g.opponent_abbreviation;
-  return normTeam(opponentName)===normTeam(currentOpponent)||(opponentAbbr&&normTeam(opponentAbbr)===normTeam(currentOpponent));
+  return normTeam(opponentName)===normTeam(currentOpponent)||
+   (opponentAbbr&&normTeam(opponentAbbr)===normTeam(currentOpponent));
  }).sort((a,b)=>new Date(b.date||b.game_date)-new Date(a.date||a.game_date));
 }
 
@@ -525,22 +611,34 @@ function opponentAverage(games,market){
 
 function drawOpponentChart(){
  const panel=$("playerVsOpponent"),chart=$("opponentChart");
- if(!selected||!logs.length){panel.textContent="Select a player and analyze to load opponent history.";chart.innerHTML="";return;}
+ if(!selected||!logs.length){
+  panel.textContent="Select a player and analyze to load opponent history.";
+  chart.innerHTML="";return;
+ }
  if(!currentOpponent){
   panel.textContent="No upcoming opponent has been confirmed yet.";
   chart.innerHTML="";
-  $("oppGames").textContent="—";$("oppHitRate").textContent="—";$("oppAverage").textContent="—";$("oppBest").textContent="—";$("oppLineInfo").textContent="";
+  $("oppGames").textContent="—";$("oppHitRate").textContent="—";
+  $("oppAverage").textContent="—";$("oppBest").textContent="—";$("oppLineInfo").textContent="";
   return;
  }
- const games=getOpponentGames(),market=$("market").value,line=Number($("line").value),side=$("side").value,rows=games.slice(0,gameCount).reverse();
+ const games=getOpponentGames(),market=$("market").value;
+ const line=Number($("line").value),side=$("side").value;
+ const rows=games.slice(0,gameCount).reverse();
+
  if(!games.length){
   panel.innerHTML=`<div class="teamcard"><b>${esc(selected.name)} vs. ${esc(currentOpponent)}</b><p class="muted">No games against this opponent were found in the available game logs. The provider returned ${logs.length} game-log records.</p></div>`;
-  chart.innerHTML="";$("oppGames").textContent="0";$("oppHitRate").textContent="—";$("oppAverage").textContent="—";$("oppBest").textContent="—";$("oppLineInfo").textContent="No opponent-specific prop results available.";
+  chart.innerHTML="";
+  $("oppGames").textContent="0";$("oppHitRate").textContent="—";
+  $("oppAverage").textContent="—";$("oppBest").textContent="—";
+  $("oppLineInfo").textContent="No opponent-specific prop results available.";
   return;
  }
+
  const values=rows.map(g=>metricValue(g,market)).filter(v=>v!==null&&!Number.isNaN(v));
  const allValues=games.map(g=>metricValue(g,market)).filter(v=>v!==null&&!Number.isNaN(v));
  let hits=0,misses=0,pushes=0,max=Math.max(...values,line,1)*1.18;
+
  chart.innerHTML=rows.map((g,i)=>{
   const value=metricValue(g,market);if(value===null)return "";
   const push=value===line,hit=side==="OVER"?value>line:value<line;
@@ -549,9 +647,15 @@ function drawOpponentChart(){
   const date=(g.date||g.game_date||"").slice(5,10);
   return `<div class="barcol"><span class="barvalue">${value}</span><div class="bar" style="height:${Math.max(3,value/max*150)}px;background:${color}"></div><span class="game">${esc(date||`G${i+1}`)}</span></div>`;
  }).join("");
- const total=hits+misses,best=allValues.length?Math.max(...allValues):"—",average=opponentAverage(games,market);
- $("oppGames").textContent=games.length;$("oppHitRate").textContent=total?Math.round(hits/total*100)+"%":"—";$("oppAverage").textContent=average;$("oppBest").textContent=best;
+
+ const total=hits+misses;
+ const best=allValues.length?Math.max(...allValues):"—";
+ $("oppGames").textContent=games.length;
+ $("oppHitRate").textContent=total?Math.round(hits/total*100)+"%":"—";
+ $("oppAverage").textContent=opponentAverage(games,market);
+ $("oppBest").textContent=best;
  $("oppLineInfo").textContent=`${side} ${line} ${market}: ${hits} hits, ${misses} misses, ${pushes} pushes across the ${rows.length} displayed games.`;
+
  panel.innerHTML=`
  <div class="teamcard"><small class="muted">SELECTED PLAYER</small><h2>${esc(selected.name)}</h2><small class="muted">UPCOMING OPPONENT</small><h2>${esc(currentOpponent)}</h2>
  ${metric("Games found in available logs",games.length)}
@@ -571,32 +675,26 @@ function gameDate(g){
  return g.kickoff_utc||g.game_date||g.scheduled_at||g.date||g.start_time||g.commence_time||null;
 }
 
-/* More flexible score detection for common API response shapes */
 function getScores(g){
  const home=g.home||g.home_team||g.teams?.home||{};
  const away=g.away||g.away_team||g.teams?.away||{};
  const score=g.score||g.scores||g.result||{};
 
- const hs=
-  g.home_score??g.home_points??g.home_team_score??
+ const hs=g.home_score??g.home_points??g.home_team_score??
   g.homeScore??g.home_points_scored??
   home.score??home.points??home.points_scored??home.final_score??
-  score.home??score.home_score??score.home_points??
-  score.home_team??score.homeTeam??null;
+  score.home??score.home_score??score.home_points??score.home_team??score.homeTeam??null;
 
- const as=
-  g.away_score??g.away_points??g.away_team_score??
+ const as=g.away_score??g.away_points??g.away_team_score??
   g.awayScore??g.away_points_scored??
   away.score??away.points??away.points_scored??away.final_score??
-  score.away??score.away_score??score.away_points??
-  score.away_team??score.awayTeam??null;
+  score.away??score.away_score??score.away_points??score.away_team??score.awayTeam??null;
 
  const homeNumber=hs===null||hs===undefined?NaN:Number(hs);
  const awayNumber=as===null||as===undefined?NaN:Number(as);
 
  return {
-  home:homeNumber,
-  away:awayNumber,
+  home:homeNumber,away:awayNumber,
   valid:Number.isFinite(homeNumber)&&Number.isFinite(awayNumber)
  };
 }
@@ -605,7 +703,8 @@ function finishedGame(g){
  const status=gameStatus(g);
  const scores=getScores(g);
  const date=gameDate(g);
- const past=date&&!Number.isNaN(new Date(date).getTime())&&new Date(date).getTime()<Date.now();
+ const dt=date?new Date(date).getTime():NaN;
+ const past=Number.isFinite(dt)&&dt<Date.now();
 
  if(/cancel|postpon|scheduled|upcoming|in.progress|live|halftime|quarter|delayed/.test(status))return false;
  if(/final|complete|finished|closed/.test(status))return scores.valid;
@@ -671,13 +770,17 @@ function renderTeamPage(){
 }
 
 function renderOneTeam(team,letter){
- const heading=$(`team${letter}Heading`),summaryEl=$(`team${letter}Summary`),gamesEl=$(`team${letter}Games`);
+ const heading=$(`team${letter}Heading`);
+ const summaryEl=$(`team${letter}Summary`);
+ const gamesEl=$(`team${letter}Games`);
+
  if(!team){
   heading.textContent=`Team ${letter} — Recent Games`;
   summaryEl.innerHTML="";
   gamesEl.textContent="Select a team to view its recent matches.";
   return;
  }
+
  const s=teamSummary(team);
  heading.textContent=`${team} — Last ${teamGameCount} Games`;
  summaryEl.innerHTML=`
@@ -711,7 +814,10 @@ function renderOneTeam(team,letter){
  }).join("");
 }
 
-async function loadSchedule(){
+/* Cached schedule: load once, refresh only when requested */
+async function loadSchedule(force=false){
+ if(scheduleLoaded&&!force)return scheduleGames;
+
  let all=[],offset=0,limit=100,total=Infinity;
  while(offset<total&&offset<1000){
   const j=await api(`/v1/matches?sport=basketball&league=nba&limit=${limit}&offset=${offset}`);
@@ -722,6 +828,7 @@ async function loadSchedule(){
   offset+=limit;
  }
  scheduleGames=all;
+ scheduleLoaded=true;
  return all;
 }
 
@@ -736,20 +843,25 @@ function setUpcomingTeams(home,away){
 async function loadContext(){
  $("gameInfo").textContent="Checking the NBA schedule…";
  currentOpponent=null;
+
  try{
   await loadSchedule();
+
   const teamKey=normTeam(selected.team_name||selected.team||selected.current_team||"");
   const now=Date.now();
-  let candidates=scheduleGames.filter(g=>{
+
+  const candidates=scheduleGames.filter(g=>{
    const h=sideName(g.home||g.home_team||g.teams?.home);
    const a=sideName(g.away||g.away_team||g.teams?.away);
    const same=normTeam(h)===teamKey||normTeam(a)===teamKey;
    const raw=gameDate(g),dt=raw?new Date(raw).getTime():NaN;
    const st=gameStatus(g);
-   return same&&!Number.isNaN(dt)&&dt>=now-3*60*60*1000&&!/final|complete|finished|cancelled|postponed/.test(st);
+   return same&&!Number.isNaN(dt)&&dt>=now-3*60*60*1000&&
+    !/final|complete|finished|cancelled|postponed/.test(st);
   }).sort((x,y)=>new Date(gameDate(x))-new Date(gameDate(y)));
 
   currentGame=candidates[0]||null;
+
   if(!currentGame){
    $("gameInfo").innerHTML=`<span class="warn">No upcoming game matched ${esc(selected.team_name||"the selected player's team")} in the provider's NBA schedule.</span>`;
    $("teamComparison").textContent="No opponent found, so a comparison cannot be calculated.";
@@ -762,8 +874,11 @@ async function loadContext(){
 
   const home=sideName(currentGame.home||currentGame.home_team||currentGame.teams?.home);
   const away=sideName(currentGame.away||currentGame.away_team||currentGame.teams?.away);
-  const isHome=normTeam(home)===teamKey,opp=isHome?away:home,kickoff=gameDate(currentGame);
+  const isHome=normTeam(home)===teamKey;
+  const opp=isHome?away:home;
+  const kickoff=gameDate(currentGame);
   currentOpponent=opp;
+
   setUpcomingTeams(home,away);
 
   $("gameInfo").innerHTML=`
@@ -775,17 +890,19 @@ async function loadContext(){
    <p class="muted">Schedule source: Big Balls NBA match list. Times are displayed in your device's local timezone.</p>`;
 
   drawOpponentChart();
+
   try{
    const matchupId=currentGame.match_id||currentGame.nba_game_id||currentGame.id;
    if(!matchupId)throw Error("The schedule row did not include a matchup identifier.");
-   let m=await api(`/v1/nba/games/${encodeURIComponent(matchupId)}/matchup`);
-   let d=m.data||m;
+   const m=await api(`/v1/nba/games/${encodeURIComponent(matchupId)}/matchup`);
+   const d=m.data||m;
    renderMatchupInfo(d,home,away);
    renderTeamComparison(d,home,away);
   }catch(e){
-   $("matchupInfo").innerHTML=`<span class="muted">The game was found, but detailed matchup data is unavailable: ${esc(e.message)}</span>`;
-   $("teamComparison").textContent="The opponent is confirmed, but team comparison data was not returned for this game.";
+   renderMatchupInfo({},home,away);
+   $("teamComparison").textContent="The opponent is confirmed, but detailed team comparison data was not returned for this game.";
   }
+
   await loadInjuries([home,away]);
  }catch(e){
   $("gameInfo").innerHTML=`<span class="error">Schedule could not load: ${esc(e.message)}</span>`;
@@ -801,12 +918,15 @@ async function loadContext(){
 async function loadInjuries(teams){
  const panel=$("injuryInfo");
  const teamList=[...new Set((teams||[]).map(t=>teamName(t)).filter(t=>t&&t!=="Unknown"))];
+
  if(teamList.length!==2){
   panel.innerHTML=`<p class="muted">Injuries are hidden until PROP IQ confirms the selected player's next opponent.</p><p><a href="${OFFICIAL_INJURY_URL}" target="_blank" rel="noopener">Open official NBA injury report</a></p>`;
   return;
  }
+
  const wanted=new Set(teamList.map(normTeam));
  panel.textContent="Loading injury reports for these two teams…";
+
  try{
   const j=await api("/v1/injuries?sport=basketball");
   const data=j?.data||j;
@@ -815,14 +935,17 @@ async function loadInjuries(teams){
   const asOfDate=asOf?new Date(asOf):null;
   const ageHours=asOfDate&&!Number.isNaN(asOfDate.getTime())?(Date.now()-asOfDate.getTime())/3600000:null;
   const freshness=asOfDate&&!Number.isNaN(asOfDate.getTime())?`Provider snapshot: ${dateFmt(asOf)}.`:"Provider did not include a report timestamp.";
+
   if(ageHours===null||ageHours>36){
    panel.innerHTML=`<p class="warn"><b>Injury data is not current.</b></p><p class="muted">${esc(freshness)} PROP IQ will not display stale injury statuses as if they were live.</p><p class="muted">Matchup teams: ${esc(teamList.join(" vs. "))}.</p><p><a href="${OFFICIAL_INJURY_URL}" target="_blank" rel="noopener">Check the official NBA injury report</a></p>`;
    return;
   }
+
   const filtered=items.filter(x=>{
    const rawTeam=x?.player?.team??x?.team??x?.team_name??x?.team_abbreviation??"";
    return wanted.has(normTeam(teamName(rawTeam)));
   });
+
   const rows=filtered.map(x=>{
    const player=x?.player?.name||x?.player_name||x?.name||"Unknown player";
    const team=teamName(x?.player?.team??x?.team??x?.team_name??x?.team_abbreviation);
@@ -831,6 +954,7 @@ async function loadInjuries(teams){
    const status=x?.status||"Unknown";
    return `<div class="playerrow"><span><b>${esc(player)}</b><br><small class="muted">${esc(team)} · ${esc(injury)}${comment?" · "+esc(comment):""}</small></span><span class="badge">${esc(status)}</span></div>`;
   }).join("");
+
   panel.innerHTML=`<p class="muted">Matchup: <b>${esc(teamList[0])} vs. ${esc(teamList[1])}</b></p><p class="muted">${esc(freshness)}</p>${rows||'<p class="muted">No injury entries were returned for these two teams. This does not confirm every player is healthy.</p>'}<p class="muted"><a href="${OFFICIAL_INJURY_URL}" target="_blank" rel="noopener">Official NBA injury report</a></p>`;
  }catch(e){
   panel.innerHTML=`<p class="error">Injury report unavailable: ${esc(e.message)}</p><p><a href="${OFFICIAL_INJURY_URL}" target="_blank" rel="noopener">Check official NBA injury report</a></p>`;
@@ -840,17 +964,25 @@ async function loadInjuries(teams){
 /* PLAYER ANALYSIS */
 async function analyze(){
  if(!selected){$("analysisStatus").textContent="Select a player first.";return;}
+
+ const button=$("confirm");
+ button.disabled=true;
+
  try{
   $("analysisStatus").textContent="Fetching game log and matchup…";
-  let j=await api(`/v1/players/${selected.id}/gamelog`);
+  const j=await api(`/v1/players/${encodeURIComponent(selected.id)}/gamelog`);
   logs=arr(j);
+
   if(!logs.length)throw Error("No game-log records returned for this player.");
+
   logs.sort((a,b)=>new Date(b.date||b.game_date)-new Date(a.date||a.game_date));
   drawChart();
   await loadContext();
   $("analysisStatus").textContent=`Loaded ${logs.length} real game-log records.`;
  }catch(e){
   $("analysisStatus").innerHTML=`<span class="error">${esc(e.message)}</span>`;
+ }finally{
+  button.disabled=false;
  }
 }
 
@@ -868,10 +1000,19 @@ document.querySelectorAll("[data-team-count]").forEach(b=>b.onclick=()=>{
 });
 
 $("loadPlayers").onclick=loadDirectory;
+
 $("search").addEventListener("input",()=>{
+ clearTimeout(playerSearchTimer);
+ const q=$("search").value.trim();
+
+ if(!q){renderSearch();return;}
  if(players.length)renderSearch();
- else if($("search").value.length>=2)searchPlayers();
+
+ if(q.length>=2){
+  playerSearchTimer=setTimeout(searchPlayers,400);
+ }
 });
+
 $("teamFilter").onchange=renderSearch;
 $("confirm").onclick=analyze;
 $("market").onchange=drawChart;
@@ -885,14 +1026,27 @@ $("loadTeamMatches").onclick=async()=>{
  const button=$("loadTeamMatches");
  button.disabled=true;
  $("teamMatchStatus").textContent="Refreshing NBA schedule…";
+
  try{
-  await loadSchedule();
+  await loadSchedule(true);
   renderTeamPage();
+
   const a=$("teamA").value,b=$("teamB").value;
   if(a&&b){
    $("teamMatchStatus").textContent=`Schedule refreshed. Showing available completed games for ${a} and ${b}.`;
   }else{
    $("teamMatchStatus").textContent="Schedule refreshed. Select both teams to view their games.";
+  }
+
+  if(a&&b){
+   const meetings=scheduleGames.filter(g=>{
+    const h=sideName(g.home||g.home_team||g.teams?.home);
+    const away=sideName(g.away||g.away_team||g.teams?.away);
+    const same=(normTeam(h)===normTeam(a)&&normTeam(away)===normTeam(b))||
+               (normTeam(h)===normTeam(b)&&normTeam(away)===normTeam(a));
+    return same&&finishedGame(g);
+   });
+   $("teamMatchStatus").textContent+=` Found ${meetings.length} completed head-to-head meeting(s) in the loaded schedule.`;
   }
  }catch(e){
   $("teamMatchStatus").textContent=`Could not refresh schedule: ${e.message}`;
